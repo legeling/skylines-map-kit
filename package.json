@@ -1,0 +1,44 @@
+{
+  "name": "skylines-map-kit",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "Open-source CLI, stdio MCP server, Agent Skill, smp-bundle v1 protocol and Companion Mod specifications for Cities: Skylines II & I.",
+  "license": "MIT",
+  "scripts": {
+    "smp": "node bin/smp.mjs",
+    "mcp": "node bin/smp.mjs mcp",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\" \"tools/**/*.ts\" \"bin/*.mjs\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\" \"tools/**/*.ts\" \"bin/*.mjs\"",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@napi-rs/canvas": "^1.2.1",
+    "d3-contour": "^4.0.3",
+    "fflate": "0.8.4",
+    "proj4": "^2.23.0",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7",
+    "zstddec": "0.2.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.22.0",
+    "@types/d3-contour": "^3.0.6",
+    "@types/node": "^26.6.12",
+    "eslint": "^9.22.0",
+    "eslint-config-prettier": "^10.0.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.2",
+    "typescript-eslint": "^8.26.1",
+    "vitest": "^3.0.8"
+  },
+  "bin": {
+    "smp": "./bin/smp.mjs"
+  }
+}

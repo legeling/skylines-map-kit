@@ -1,0 +1,187 @@
+import type { SamplePreset } from '../../core/presets';
+import { at, path } from './points';
+
+export const lake: SamplePreset = {
+  id: 'lakeside-cs1',
+  label: '环湖双城（内置示例 · CS1）',
+  badge: '滨水规划',
+  terrainKind: 'lake_basin',
+  windDirection: '西南风（向东北吹）',
+  terrainSummary:
+    '中部湖泊串起两段河道。南岸可沿缓坡发展居住与就业，北岸东侧有对外铁路走廊，桥梁应尽量落在东西两侧的河道窄口。初代污染控制以地面、水流与噪声为准。',
+  plan: {
+    schemaVersion: '1.0',
+    gameVersion: 'cs1',
+    mapSizeKm: 17.28,
+    title: '环湖双城 · 两岸慢行（示例）',
+    summary:
+      '北岸以干线铁路和对外高速组织就业，西侧先建一座短桥接南岸住区，东桥留作远期分流。环湖公园连续，轨道换乘点设在桥头后方。',
+    roads: [
+      {
+        id: 'express',
+        name: '北山高速',
+        tier: 'highway',
+        lanes: 6,
+        points: path([0, 206], [235, 145], [497, 138], [795, 160], [1000, 212]),
+      },
+      {
+        id: 'west',
+        name: '西汊桥大道',
+        tier: 'arterial',
+        lanes: 4,
+        points: path([235, 145], [208, 330], [207, 568], [295, 745], [489, 783]),
+        note: '选河段窄口过水，保留连续湖岸。',
+      },
+      {
+        id: 'east',
+        name: '东堤绕行线',
+        tier: 'arterial',
+        lanes: 4,
+        points: path([795, 160], [774, 307], [782, 553], [714, 716], [489, 783]),
+        note: '后期才接东堤，防止开局两岸同时扩张。',
+      },
+      {
+        id: 'axis',
+        name: '站前路',
+        tier: 'arterial',
+        lanes: 4,
+        points: path([208, 330], [353, 254], [497, 242], [644, 245], [774, 307]),
+      },
+      {
+        id: 'factory',
+        name: '北站物流支线',
+        tier: 'arterial',
+        lanes: 4,
+        points: path([795, 160], [900, 260], [926, 337], [843, 335], [774, 307]),
+      },
+      {
+        id: 'north',
+        name: '北城集散道',
+        tier: 'collector',
+        lanes: 2,
+        points: path([497, 138], [497, 242], [502, 313]),
+      },
+      {
+        id: 'south',
+        name: '南城生活环',
+        tier: 'collector',
+        lanes: 2,
+        points: path(
+          [295, 745],
+          [329, 851],
+          [546, 865],
+          [714, 716],
+          [567, 701],
+          [388, 687],
+          [295, 745],
+        ),
+      },
+      {
+        id: 'garden',
+        name: '西湾庭院环路',
+        tier: 'collector',
+        lanes: 2,
+        points: path([207, 568], [98, 579], [94, 742], [295, 745]),
+      },
+      {
+        id: 'east-garden',
+        name: '东岸公园路',
+        tier: 'collector',
+        lanes: 2,
+        points: path([782, 553], [605, 622], [567, 701]),
+      },
+    ],
+    interchanges: [
+      { id: 'west-ramp', name: '西汊门户', kind: 'diamond', position: at(235, 145) },
+      { id: 'depot-ramp', name: '北岸货场立交', kind: 'trumpet', position: at(795, 160) },
+      {
+        id: 'south-round',
+        name: '南城集散环岛',
+        kind: 'roundabout',
+        position: at(295, 745),
+        note: '进入环岛前先疏解公交停靠冲突。',
+      },
+    ],
+    zones: [
+      {
+        id: 'l-west',
+        name: '西湾花园',
+        category: 'residential_low',
+        polygon: path([83, 549], [227, 565], [268, 714], [94, 738]),
+      },
+      {
+        id: 'l-old',
+        name: '北岸旧城',
+        category: 'residential_high',
+        polygon: path([128, 221], [309, 199], [291, 382], [130, 403]),
+      },
+      {
+        id: 'l-office',
+        name: '湖畔研究院',
+        category: 'office',
+        polygon: path([368, 195], [662, 192], [650, 308], [372, 306]),
+      },
+      {
+        id: 'l-east',
+        name: '北站仓储园',
+        category: 'industrial',
+        polygon: path([824, 228], [966, 240], [963, 381], [817, 365]),
+      },
+      {
+        id: 'l-cbd',
+        name: '南岸湖滨中心',
+        category: 'commercial',
+        polygon: path([383, 663], [551, 660], [567, 837], [369, 830]),
+      },
+      {
+        id: 'l-high',
+        name: '东堤住区',
+        category: 'residential_high',
+        polygon: path([628, 657], [803, 651], [813, 801], [598, 832]),
+      },
+      {
+        id: 'l-park',
+        name: '芦苇湾公园',
+        category: 'park',
+        polygon: path([647, 547], [736, 535], [733, 611], [601, 638]),
+      },
+    ],
+    transit: [
+      {
+        id: 'rail',
+        name: '北岸市域铁路',
+        mode: 'train',
+        stops: path([24, 302], [206, 286], [494, 238], [867, 270], [976, 288]),
+      },
+      {
+        id: 'metro',
+        name: '西汊地铁',
+        mode: 'metro',
+        stops: path([494, 238], [206, 286], [161, 621], [454, 741], [717, 729]),
+      },
+    ],
+    notes: [
+      {
+        id: 'first',
+        title: '先建北岸',
+        detail: '靠高速出口建设起步区，留出站前公交换乘用地。',
+        position: at(212, 314),
+        severity: 'tip',
+      },
+      {
+        id: 'lake',
+        title: '保留天然岸线',
+        detail: '不要沿整圈湖岸划满商业。给步行道、码头和公园留下一条连续通廊。',
+        position: at(553, 596),
+        severity: 'info',
+      },
+      {
+        id: 'noise',
+        title: '检查噪声边界',
+        detail: '货场进出道路只连北山高速，住宅与货站分隔。初代请查看地面污染、水流和噪声图层。',
+        position: at(863, 340),
+        severity: 'warning',
+      },
+    ],
+  },
+};
