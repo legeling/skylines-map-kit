@@ -97,8 +97,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/* --clobber
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" artifacts/* --title "Skylines Map Kit $TAG" --notes "Standalone zero-Node CLI binaries for macOS arm64, Windows x64, and Linux x64."
+            gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --title "Skylines Map Kit $TAG" --notes "Standalone zero-Node CLI binaries for macOS arm64, Windows x64, and Linux x64."
           fi
