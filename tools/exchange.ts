@@ -1,8 +1,6 @@
 import { gameMap } from '../src/content/atlas/official';
 import { sheetProject } from '../src/content/game-maps/sheets';
 import { paintSheet } from '../src/content/game-maps/paint';
-import { loadAtlas } from './maps';
-import { locationFor } from '../src/content/atlas/locations';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { z } from 'zod';
 import { Files, selection, size } from './files';
@@ -62,8 +60,6 @@ export function template(id: string, empty = false): Project {
     );
     return sheetProject(entry, paper.toDataURL('image/png'));
   }
-  const place = locationFor(id);
-  if (place) return loadAtlas(place, empty);
   const preset = SAMPLE_PRESETS.find((p) => p.id === id);
   if (!preset) throw new Error('找不到模板，请执行 smp catalog');
   const canvas = createCanvas(1000, 1000);

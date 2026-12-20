@@ -1,5 +1,4 @@
-import type { MapPlan } from '../../types/planner';
-import { createDefaultLayers } from '../presets';
+import { createDefaultLayers } from '../preset-index';
 import { newProject } from '../projects';
 import { projectSchema, type Project } from '../schema';
 import { isSample, waterFor } from '../surfaces';
@@ -73,15 +72,11 @@ export async function packMap(doc: Project, io: RasterIO): Promise<MapBundle> {
       featureCount: lines.length + polygons.length + (vectors?.connections?.length ?? 0),
     };
   }
-  if (vectors) {
-    vectors = {
-      ...vectors,
-      lines: vectors.lines.map(({ kind, width, points }) => ({
-        kind,
-        width,
-        points: points.map(({ x, y }) => ({ x, y })),
-      })),
-      polygons: vectors.polygons.map(({ kind, rings }) => ({ kind, rings })),
+  let survey = p.landscape?.survey;
+  if (p.landscape?.waterSurface && !survey?.waterSurface) {
+    survey = {
+      ...survey,
+      waterSurface: p.landscape.waterSurface,
     };
   }
   const raster = p.terrain
@@ -97,19 +92,10 @@ export async function packMap(doc: Project, io: RasterIO): Promise<MapBundle> {
     name: p.terrainLabel,
     raster,
     vectors,
+    survey,
   });
 }
 
-function isolate(plan: MapPlan, ids: PaintId[]): MapPlan {
-  return {
-    ...plan,
-    roads: plan.roads.filter((r) => ids.includes(r.tier === 'highway' ? 'highways' : 'arterials')),
-    interchanges: ids.includes('highways') ? plan.interchanges : [],
-    transit: ids.includes('transit') ? plan.transit : [],
-    zones: ids.includes('zones') ? plan.zones : [],
-    notes: ids.includes('notes') ? plan.notes : [],
-  };
-}
 export function packOverlay(
   doc: Project,
   size: Size,
@@ -118,21 +104,28 @@ export function packOverlay(
 ): OverlayBundle {
   const p = projectSchema.parse(doc);
   const head = header(p);
-  const ids = paintOrder.filter(
-    (id) =>
-      (selection ? selection.includes(id) : p.layers[id].visible) &&
-      p.layers[id].opacity > 0 &&
-      occupied(p.plan, id),
-  );
-  if (!ids.length) throw new Error('没有可见的蓝图要素');
-  if (selection && selection.length !== ids.length)
+  const ids = paintOrder.filter((id) => {
+    let isChosen = p.layers[id].visible;
+    if (selection) {
+      isChosen = selection.includes(id);
+    }
+    return isChosen && p.layers[id].opacity > 0 && occupied(p.plan, id);
+  });
+  if (!ids.length) {
+    throw new Error('没有可见的蓝图要素');
+  }
+  if (selection && selection.length !== ids.length) {
     throw new Error('选中的图层重复、为空或透明度为零');
-  const plan = isolate(p.plan, ids);
+  }
+  // 保留完整规划 plan 避免导回网页时丢失未渲染图层，同时仅渲染选中图层的透明 PNG。
+  const plan = structuredClone(p.plan);
   const layers = ids.map((id) => {
-    const selection = createDefaultLayers();
-    for (const layer of Object.values(selection)) layer.visible = layer.id === id;
-    const opacity = (selection[id].opacity = p.layers[id].opacity);
-    return { id, opacity, png: drawInk(io, plan, selection, size) };
+    const layerSelection = createDefaultLayers();
+    for (const layer of Object.values(layerSelection)) {
+      layer.visible = layer.id === id;
+    }
+    const opacity = (layerSelection[id].opacity = p.layers[id].opacity);
+    return { id, opacity, png: drawInk(io, plan, layerSelection, size) };
   });
   return overlayBundleSchema.parse({ ...head, kind: 'overlay-bundle', plan, layers, size });
 }
@@ -155,12 +148,28 @@ export function unpack(doc: Bundle, base?: Project): Project {
     // Map-bundle geometry shares the heightmap's frame, unlike a standalone
     // GeoJSON that may only have been centred by its bounds. Keep surveyed
     // water last so replacing roads or brushing terrain preserves the coast.
-    if (doc.raster?.mode === 'height' && doc.raster.elevation && p.geojson) {
-      const water = p.geojson.polygons.filter((poly) => poly.kind === 'water');
-      if (water.length) {
-        const other = p.geojson.polygons.filter((poly) => poly.kind !== 'water');
-        p.geojson = { ...p.geojson, polygons: [...other, ...water] };
-        p.landscape = { derivedPolygons: water.length };
+    if (doc.raster?.mode === 'height' && doc.raster.elevation) {
+      let derivedPolygons: number | undefined;
+      if (p.geojson) {
+        const water = p.geojson.polygons.filter((poly) => poly.kind === 'water');
+        if (water.length) {
+          const other = p.geojson.polygons.filter((poly) => poly.kind !== 'water');
+          p.geojson = { ...p.geojson, polygons: [...other, ...water] };
+          derivedPolygons = water.length;
+        }
+      }
+      if (derivedPolygons !== undefined || doc.survey) {
+        const landscape: NonNullable<Project['landscape']> = {};
+        if (derivedPolygons !== undefined) {
+          landscape.derivedPolygons = derivedPolygons;
+        }
+        if (doc.survey) {
+          landscape.survey = doc.survey;
+        }
+        if (doc.survey?.waterSurface && derivedPolygons !== undefined) {
+          landscape.waterSurface = doc.survey.waterSurface;
+        }
+        p.landscape = landscape;
       }
     }
     return projectSchema.parse({ ...p, elevation: doc.raster?.elevation });

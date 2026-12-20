@@ -1,5 +1,5 @@
 import type { GameVersion, GeoJsonOverlay, MapPlan } from '../types/planner';
-import { createDefaultLayers, type SamplePreset } from './presets';
+import { createDefaultLayers, type SamplePreset } from './preset-index';
 import type { Project } from './schema';
 import { SPAN_M } from './protocol/coordinates';
 import type { TerrainMode } from './surfaces';

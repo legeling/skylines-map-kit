@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { elevationSchema, mapIdSchema, overlay, planSchema } from '../schema';
+import { elevationSchema, mapIdSchema, planSchema, projectVectors } from '../schema';
+import { surveySchema } from '../survey';
 import { frameSchema } from './coordinates';
 import { pngSide, pngPrefix } from './png';
 import type { MapPlan } from '../../types/planner';
@@ -35,7 +36,8 @@ const source = z.strictObject({
   kind: z.literal('map-bundle'),
   name: z.string().trim().min(1).max(1024),
   raster: raster.nullable(),
-  vectors: overlay.nullable(),
+  vectors: projectVectors.nullable(),
+  survey: surveySchema.optional(),
 });
 const sheet = z.strictObject({
   id: z.enum(paintOrder),
@@ -99,18 +101,29 @@ export const mapBundleSchema = source.superRefine((doc, ctx) => {
 });
 export const overlayBundleSchema = target.superRefine((doc, ctx) => {
   const { plan, frame, layers } = doc;
-  if (plan.gameVersion !== frame.game || plan.mapSizeKm !== frame.spanM / 1000)
+  if (plan.gameVersion !== frame.game || plan.mapSizeKm !== frame.spanM / 1000) {
     ctx.addIssue({ code: 'custom', message: '蓝图与目标游戏图幅不匹配' });
-  const expected = paintOrder.filter((id) => occupied(plan, id));
-  if (expected.length !== layers.length || layers.some((l, i) => l.id !== expected[i]))
-    ctx.addIssue({ code: 'custom', message: '图层缺失、重复、乱序或与蓝图不符' });
+  }
+
+  let prevOrder = -1;
+  for (let i = 0; i < layers.length; i++) {
+    const layer = layers[i]!;
+    const order = paintOrder.indexOf(layer.id);
+    if (order <= prevOrder || !occupied(plan, layer.id)) {
+      ctx.addIssue({ code: 'custom', message: '图层缺失、重复、乱序或与蓝图不符' });
+      break;
+    }
+    prevOrder = order;
+  }
+
   layers.forEach((l, i) => {
-    if (!validPng(l.png, doc.size))
+    if (!validPng(l.png, doc.size)) {
       ctx.addIssue({
         code: 'custom',
         path: ['layers', i, 'png'],
         message: 'PNG 尺寸、校验或透明通道不符合协议',
       });
+    }
   });
 });
 export const bundleSchema = z.discriminatedUnion('kind', [mapBundleSchema, overlayBundleSchema]);

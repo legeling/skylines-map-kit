@@ -1,52 +1,66 @@
 # Skylines Map Kit
 
-Open-source toolkit, Agent Skill, stdio MCP server, `smp` CLI, open exchange protocol (`smp-bundle v1` / `smp-map-kit v1`), and Companion Native Mod specifications for **Cities: Skylines II** and **Cities: Skylines I**.
+《都市：天际线 II》（Cities: Skylines II）与《城市：天际线》（Cities: Skylines）开源城市规划核心工具包，提供真 1:1 游戏物理尺度规划引擎、本地 CLI（`smp`）、两代独立 AI Agent 规划 Skills、开放数据交换协议（`smp-bundle`）与游戏伴侣 Mod 规范。
 
-## What Is Open-Sourced Here
+## 目录结构
 
-- **Agent Skill (`.agents/skills/skylines-map-planner/SKILL.md`)**: Ready-to-install planning workflow for Codex, Claude Code, Cursor, and OpenBot — from game heightmap / Carto GeoJSON analysis to road hierarchy planning and transparent overlay rendering.
-- **CLI & stdio MCP Server (`bin/smp.mjs`, `tools/`)**:
-  - `pnpm smp --help`: Validate plans, analyze Carto GeoJSON, build planning prompts, render 4096×4096 transparent RGBA overlays for CS2 `ImageOverlay` and CS1 `OverLayer`, pack/unpack `smp-bundle v1` and `smp-map-kit v1` ZIP archives, and run the local SSE bridge.
-  - `pnpm mcp`: Launch the stdio MCP server exposing all planning, terrain inspection, GeoJSON analysis, template, bundle, and PNG rendering tools.
-- **Open Exchange Protocol (`src/core/protocol/`, `public/protocol/smp-bundle-v1.schema.json`)**: Strict Zod + JSON Schema specification and coordinate mapping (`14.336 km` for CS2, `17.28 km` for CS1, NW origin `0..1000`).
-- **Companion Native Mod Architecture (`docs/architecture/companion.md`)**: Interface contract, Windows game directory layout, and verification checklist for the upcoming native CS2/CS1 companion Mod (one-click in-game map export and ground overlay projection).
+- `src/core/` — 真 1:1 物理尺度换算、`.cok` 地图/存档解包、原版高速中心线提取、分区与满铺街坊生成、总规审计、4096 纯净施工描红与对位校准图渲染、展示海报合成与 `smp-bundle` 协议。
+- `src/types/` — 规划数据结构与几何类型定义。
+- `src/content/` — 官方地图参考索引、底图样式与内置示范方案。
+- `tools/` & `bin/smp.mjs` — `smp` 命令行工具与本地工作台实时桥接。
+- `skills/` — 两代独立 Agent 规划技能：
+  - `skills/cs2-map-planner/` — CS2（14.336 km / 529 格）
+  - `skills/cs1-map-planner/` — CS1（17.28 km / 9、25、81 格）
+- `protocol/` — `smp-bundle` JSON Schema（`smp-bundle-v1.schema.json`）。
+- `mods/` — 原生游戏伴侣 Mod 规范与源码目录（CS2 Paradox Mods / CS1 Steam Workshop）。
 
-## Quick Start
+## 安装 `smp` CLI
 
-```bash
+### 方式一：免 Node.js 独立二进制（推荐，零环境依赖）
+
+从 [GitHub Releases](https://github.com/legeling/skylines-map-kit/releases) 自动下载当前平台的独立可执行文件（含预编译 Skia 绘图库，无需安装 Node.js）：
+
+```sh
+# macOS (Apple Silicon) / Linux (x64)
+curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install.sh | sh
+```
+
+```powershell
+# Windows (x64 PowerShell)
+irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install.ps1 | iex
+```
+
+### 方式二：通过 Node.js 22+ 全局安装或源码运行
+
+```sh
+pnpm add -g github:legeling/skylines-map-kit
+# 或本地开发：
 pnpm install
 pnpm check
-pnpm smp --help
 ```
 
-### Common Workflows
+## 常用 CLI 命令
 
-```bash
-# 1. Generate a planning prompt for a Cities: Skylines II map
-pnpm smp prompt --game cs2 --style balanced --terrain "北高南低，双江汇流" --wind "西北风"
+```sh
+# 发现本机游戏地图与存档
+pnpm smp discover
 
-# 2. Export a CS2 official reference map template or sample terrain
-pnpm smp template --preset cs2-river-delta --out delta.json
+# 解包 CS2 .cok 地图并提取原版高速与铁路基准
+pnpm smp import-cok "/path/to/Map.cok" --out base.json
+pnpm smp extract-native-roads base.json --out native-base.json
 
-# 3. Validate a plan and render a 4096x4096 transparent highway overlay for CS2 ImageOverlay
-pnpm smp validate delta.json
-pnpm smp render delta.json --mode cs2 --layers highways --size 4096 --out highways.png
+# 地形勘测、分区生长、真实街坊生成与总规审计
+pnpm smp analyze-map native-base.json --out analysis.json
+pnpm smp generate-districts skeleton.json --seeds seeds.json --out zoned.json
+pnpm smp generate-streets zoned.json --out planned.json
+pnpm smp audit-plan planned.json --mode masterplan --out audit.json
 
-# 4. Pack & verify an smp-bundle v1 exchange file
-pnpm smp pack-overlay delta.json --size 4096 --out overlay-bundle.json
-pnpm smp bundle-check overlay-bundle.json
-
-# 5. Start the stdio MCP server for local Agents
-pnpm mcp --root /path/to/your/workspace
+# 导出 4096 施工描红图、对位校准图并推送到伴侣 Mod 收件箱
+pnpm smp render planned.json --mode cs2 --size 4096 --out cs2-overlay.png
+pnpm smp render planned.json --mode calibration --size 4096 --out cs2-calibration.png
+pnpm smp send-to-game planned.json
 ```
 
-## Documentation
+## 开源协议
 
-- [Documentation Index](docs/README.md)
-- [Companion Native Mod Architecture & Contract](docs/architecture/companion.md)
-- [Agent Skill](.agents/skills/skylines-map-planner/SKILL.md)
-- [JSON Schema (`smp-bundle v1`)](public/protocol/smp-bundle-v1.schema.json)
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+MIT License，详见 [LICENSE](LICENSE)。

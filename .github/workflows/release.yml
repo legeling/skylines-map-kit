@@ -1,0 +1,104 @@
+name: Release Standalone CLI Binaries
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            asset: smp-macos-arm64
+            ext: tar.gz
+            bin: smp
+          - os: windows-latest
+            asset: smp-windows-x64
+            ext: zip
+            bin: smp.exe
+          - os: ubuntu-latest
+            asset: smp-linux-x64
+            ext: tar.gz
+            bin: smp
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build standalone binary
+        run: pnpm build:binary
+
+      - name: Smoke test standalone binary outside repo
+        shell: bash
+        run: |
+          TMP="$(mktemp -d)"
+          cp "dist/binary/${{ matrix.bin }}" "dist/binary/skia.node" "$TMP/"
+          "$TMP/${{ matrix.bin }}" --help | head -n 5
+          "$TMP/${{ matrix.bin }}" sample --out "$TMP/sample.json"
+          "$TMP/${{ matrix.bin }}" render "$TMP/sample.json" --mode calibration --size 2048 --out "$TMP/cal.png"
+          test -s "$TMP/cal.png"
+          rm -rf "$TMP"
+
+      - name: Package tar.gz
+        if: matrix.ext == 'tar.gz'
+        shell: bash
+        run: |
+          mkdir -p dist/release
+          tar -czf "dist/release/${{ matrix.asset }}.tar.gz" -C dist/binary "${{ matrix.bin }}" skia.node
+
+      - name: Package zip
+        if: matrix.ext == 'zip'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/release | Out-Null
+          Compress-Archive -Path dist/binary/${{ matrix.bin }},dist/binary/skia.node -DestinationPath dist/release/${{ matrix.asset }}.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/release/*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --clobber
+          else
+            gh release create "$TAG" artifacts/* --title "Skylines Map Kit $TAG" --notes "Standalone zero-Node CLI binaries for macOS arm64, Windows x64, and Linux x64."
+          fi

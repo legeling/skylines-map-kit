@@ -17,7 +17,6 @@ export default tseslint.config(
         ...globals.node,
       },
       parserOptions: {
-        parser: tseslint.parser,
         ecmaVersion: 'latest',
         sourceType: 'module',
       },

@@ -1,14 +1,45 @@
+import type { z } from 'zod';
+import type {
+  gradeSchema,
+  interchangeKindSchema,
+  interchangeSizeSchema,
+  landmarkKindSchema,
+  phaseSchema,
+  roadCurveSchema,
+  transitModeSchema,
+  zoneStyleSchema,
+} from '../core/schema';
+import type { categorySchema } from '../core/model-spec';
 export type GameVersion = 'cs2' | 'cs1';
 
 export type LayerId =
-  'terrain' | 'geojson' | 'grid' | 'zones' | 'highways' | 'arterials' | 'transit' | 'notes';
+  | 'terrain'
+  | 'geojson'
+  | 'grid'
+  | 'zones'
+  | 'highways'
+  | 'arterials'
+  | 'transit'
+  | 'underground'
+  | 'facilities'
+  | 'notes';
 
-export type RoadTier = 'highway' | 'arterial' | 'collector';
+export type ViewLevel = 'all' | 'underground' | 'ground' | 'elevated';
+export type FacilityGroup = 'transport' | 'civic' | 'utility';
+export interface ViewFilters {
+  viewLevel?: ViewLevel;
+  facilityGroups?: Readonly<Record<FacilityGroup, boolean>>;
+}
 
-export type ZoneCategory =
-  'residential_low' | 'residential_high' | 'commercial' | 'industrial' | 'office' | 'park';
+export type RoadTier = 'highway' | 'arterial' | 'collector' | 'local';
 
-export type TransitMode = 'metro' | 'train' | 'tram' | 'ferry';
+export type ZoneCategory = (typeof categorySchema.options)[number];
+
+export type TransitMode = (typeof transitModeSchema.options)[number];
+export type Grade = (typeof gradeSchema.options)[number];
+export type Phase = z.infer<typeof phaseSchema>;
+
+export type LandmarkKind = (typeof landmarkKindSchema.options)[number];
 
 export type PlanningStyle = 'balanced' | 'transit_first' | 'grid_metro' | 'scenic_clusters';
 
@@ -35,6 +66,15 @@ export interface RoadFeature {
   tier: RoadTier;
   points: Point2D[];
   lanes?: number;
+  /** 默认倒圆，风景路未指定时使用向心样条。 */
+  curve?: (typeof roadCurveSchema.options)[number];
+  grade?: Grade;
+  /** 单行方向沿控制点排列顺序。 */
+  oneway?: boolean;
+  busLane?: boolean;
+  bikeLane?: boolean;
+  pedestrian?: boolean;
+  scenic?: boolean;
   note?: string;
 }
 
@@ -42,7 +82,9 @@ export interface InterchangeNode {
   id: string;
   name: string;
   position: Point2D;
-  kind: 'cloverleaf' | 'trumpet' | 'stack' | 'roundabout' | 'diamond';
+  kind: (typeof interchangeKindSchema.options)[number];
+  /** 立交米制尺寸档位，缺省为标准档。 */
+  size?: (typeof interchangeSizeSchema.options)[number];
   note?: string;
 }
 
@@ -50,6 +92,10 @@ export interface ZoneFeature {
   id: string;
   name: string;
   category: ZoneCategory;
+  style?: (typeof zoneStyleSchema.options)[number];
+  phase?: Phase;
+  targetPopulation?: number;
+  targetJobs?: number;
   polygon: Point2D[];
   note?: string;
 }
@@ -58,6 +104,8 @@ export interface TransitFeature {
   id: string;
   name: string;
   mode: TransitMode;
+  grade?: Grade;
+  phase?: Phase;
   stops: Point2D[];
   note?: string;
 }
@@ -70,17 +118,30 @@ export interface NotePin {
   severity: 'info' | 'tip' | 'warning';
 }
 
+export interface LandmarkFeature {
+  id: string;
+  name: string;
+  subtitle?: string;
+  kind: LandmarkKind;
+  cluster?: string;
+  phase?: Phase;
+  position: Point2D;
+  note?: string;
+}
+
 export interface MapPlan {
   schemaVersion: '1.0';
   title: string;
   summary: string;
   gameVersion: GameVersion;
   mapSizeKm: number;
+  officialMapId?: string;
   roads: RoadFeature[];
   interchanges: InterchangeNode[];
   zones: ZoneFeature[];
   transit: TransitFeature[];
   notes: NotePin[];
+  landmarks?: LandmarkFeature[];
 }
 
 export interface LayerConfig {
@@ -132,6 +193,8 @@ export interface PromptOptions {
   terrainSummary: string;
   windDirection: string;
   extraConstraints: string;
+  officialMapId?: string;
+  officialMapName?: string;
 }
 
 export interface AiProviderConfig {
@@ -150,13 +213,14 @@ export type SelectedItemRef =
   | { kind: 'note'; id: string }
   | null;
 
-export interface RenderOptions {
+export interface RenderOptions extends ViewFilters {
   size: number;
 
   layers: Record<LayerId, LayerConfig>;
   terrainImage: HTMLImageElement | HTMLCanvasElement | null;
   geojsonOverlay: GeoJsonOverlay | null;
   surveyImage?: HTMLCanvasElement;
+  surveyOverlayImage?: CanvasImageSource;
   transparentBackground: boolean;
   includeLegend: boolean;
   includeAuthorBadge: boolean;

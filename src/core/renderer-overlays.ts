@@ -9,12 +9,19 @@ export function drawGrid(
   size: number,
   gameVersion: MapPlan['gameVersion'],
   opacity: number,
+  daylight = true,
 ): void {
   const divisions = gameVersion === 'cs2' ? 23 : 9;
   const step = size / divisions;
+  let lineColor = 'rgba(148, 197, 255, 0.34)';
+  let borderColor = 'rgba(56, 189, 248, 0.62)';
+  if (daylight) {
+    lineColor = 'rgba(71, 85, 105, 0.16)';
+    borderColor = 'rgba(71, 85, 105, 0.32)';
+  }
   ctx.save();
   ctx.globalAlpha = opacity;
-  ctx.strokeStyle = 'rgba(148, 197, 255, 0.55)';
+  ctx.strokeStyle = lineColor;
   ctx.lineWidth = Math.max(1, size / 1200);
 
   for (let i = 1; i < divisions; i += 1) {
@@ -30,7 +37,7 @@ export function drawGrid(
     ctx.stroke();
   }
 
-  ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+  ctx.strokeStyle = borderColor;
   ctx.lineWidth = Math.max(2, size / 500);
   ctx.strokeRect(1, 1, size - 2, size - 2);
   ctx.restore();
@@ -215,23 +222,38 @@ export function drawShowcaseOverlay(
   size: number,
   includeLegend: boolean,
   includeAuthorBadge: boolean,
+  daylight = true,
 ): void {
   const s = size / 1000;
+  let cardFill = 'rgba(10, 18, 32, 0.86)';
+  let cardBorder = 'rgba(56, 189, 248, 0.55)';
+  let titleColor = '#f8fafc';
+  let subtitleColor = '#94a3b8';
+  let badgeColor = '#7dd3fc';
+  if (daylight) {
+    cardFill = 'rgba(255, 255, 255, 0.92)';
+    cardBorder = 'rgba(148, 163, 184, 0.38)';
+    titleColor = '#0f172a';
+    subtitleColor = '#475569';
+    badgeColor = '#2563eb';
+  }
   ctx.save();
   if (includeLegend) {
-    ctx.fillStyle = 'rgba(10, 18, 32, 0.86)';
-    ctx.fillRect(20 * s, 20 * s, 450 * s, 72 * s);
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.fillStyle = cardFill;
+    ctx.beginPath();
+    ctx.roundRect(20 * s, 20 * s, 450 * s, 72 * s, 12 * s);
+    ctx.fill();
+    ctx.strokeStyle = cardBorder;
     ctx.lineWidth = 1.5 * s;
-    ctx.strokeRect(20 * s, 20 * s, 450 * s, 72 * s);
+    ctx.stroke();
 
-    ctx.fillStyle = '#f8fafc';
+    ctx.fillStyle = titleColor;
     ctx.font = `700 ${Math.round(20 * s)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     ctx.fillText(plan.title, 34 * s, 32 * s);
 
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = subtitleColor;
     ctx.font = `500 ${Math.round(12 * s)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
     const gameLabel = plan.gameVersion === 'cs2' ? 'Cities: Skylines II' : 'Cities: Skylines';
     ctx.fillText(`${gameLabel} · 图幅 ${plan.mapSizeKm} km × ${plan.mapSizeKm} km`, 34 * s, 64 * s);
@@ -241,9 +263,14 @@ export function drawShowcaseOverlay(
     const badgeText = 'Skylines Map Planner (开源) · 小黑盒 @凌小添丶';
     ctx.font = `600 ${Math.round(13 * s)}px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif`;
     const w = ctx.measureText(badgeText).width + 24 * s;
-    ctx.fillStyle = 'rgba(10, 18, 32, 0.82)';
-    ctx.fillRect(size - w - 20 * s, size - 48 * s, w, 30 * s);
-    ctx.fillStyle = '#7dd3fc';
+    ctx.fillStyle = cardFill;
+    ctx.beginPath();
+    ctx.roundRect(size - w - 20 * s, size - 48 * s, w, 30 * s, 8 * s);
+    ctx.fill();
+    ctx.strokeStyle = cardBorder;
+    ctx.lineWidth = 1 * s;
+    ctx.stroke();
+    ctx.fillStyle = badgeColor;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.fillText(badgeText, size - 32 * s, size - 33 * s);

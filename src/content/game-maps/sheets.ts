@@ -3,6 +3,9 @@ import type { GeoJsonOverlay, Point2D } from '../../types/planner';
 import { newProject } from '../../core/projects';
 import type { Project } from '../../core/schema';
 import sheets from './sheets.json';
+import { coverage, sheetCaption, sheetId } from './sheet-index';
+
+export { coverage, sheetCaption, sheetId } from './sheet-index';
 
 // Each series is x,y pairs in thousandths of the observed square. A polygon is
 // an outer ring followed by islands. See docs/usage.md for coverage and sources.
@@ -19,16 +22,6 @@ export function sheetFor(map: GameMap): Sheet {
   const sheet = catalog[map.id];
   if (!sheet) throw new Error('暂缺 ' + map.name + ' 的参考底图');
   return sheet;
-}
-export function sheetCaption(map: GameMap): string {
-  return map.game === 'cs1' ? '中央 5 × 5 格参考图' : '全幅参考图';
-}
-export function sheetId(map: GameMap): string {
-  return 'sheet-' + map.id;
-}
-export function coverage(map: GameMap): { offset: number; scale: number } {
-  // The classic reference has 5 tiles across, while OverLayer covers 9.
-  return map.game === 'cs1' ? { offset: 2000 / 9, scale: 5 / 9 } : { offset: 0, scale: 1 };
 }
 // A bounded corner cut removes pixel stair-steps but keeps map edges and
 // narrows in place. The maximum displacement is smaller than one menu pixel.

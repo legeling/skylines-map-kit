@@ -1,82 +1,126 @@
+import { sampleTerrainField } from './sample-relief';
 import { waterFor, type SampleKind } from './surfaces';
 import type { Point2D } from '../types/planner';
+
+const INK = Object.freeze({
+  defaultSize: 1000,
+  contourStep: 3,
+  contourShade: -11,
+  slopeScale: 24,
+  low: -11,
+  high: 9,
+  elevationSpan: 95,
+  lowRed: 213,
+  lowGreen: 227,
+  lowBlue: 216,
+  highRed: 247,
+  highGreen: 250,
+  highBlue: 243,
+  shadeBlueBias: 0.72,
+  minChannel: 0,
+  maxChannel: 255,
+  alpha: 255,
+  channels: 4,
+  minimumWidth: 14,
+  bank: 6,
+  rim: 2,
+  inset: 8,
+  lakeRim: 2.2,
+});
+
 /**
- * Procedurally renders a clean sample topographic canvas so users can explore the planner
- * immediately without needing a screenshot first.
+ * 约束颜色通道落在有效字节范围内。
+ * @throws 无。
  */
-export function buildSampleTerrainCanvas(terrainKind: SampleKind, size = 1000): HTMLCanvasElement {
+function byte(value: number): number {
+  return Math.max(INK.minChannel, Math.min(INK.maxChannel, Math.round(value)));
+}
+
+/**
+ * 为示例创建二维底图，不构造米制高度图或工程高程数据。
+ * @throws 浏览器无法创建二维画布时抛出错误。
+ */
+export function buildSampleTerrainCanvas(
+  terrainKind: SampleKind,
+  size: number = INK.defaultSize,
+): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('无法绘制地形');
+  if (!ctx) {
+    throw new Error('无法绘制地形');
+  }
   paintTerrain(ctx, terrainKind, size);
   return canvas;
 }
 
+/**
+ * 与白模共享地表采样，使用西北向高差绘制晕渲，按固定沙盘高差绘制等高线。
+ * @throws 画布分配或写入失败时抛出错误。
+ */
 export function paintTerrain(
   ctx: CanvasRenderingContext2D,
   terrainKind: SampleKind,
   size: number,
 ): void {
-  const s = size / 1000;
-
-  // The same elevation field drives relief shading and contour bands.
+  const field = sampleTerrainField(terrainKind);
+  const s = size / field.side;
   const raster = ctx.createImageData(size, size);
-  const heights = new Float32Array(size * size);
-  function noise(x: number, y: number): number {
-    const ix = Math.floor(x),
-      iy = Math.floor(y);
-    const fade = (v: number): number => v * v * (3 - 2 * v);
-    const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
-    const hash = (a: number, b: number): number => {
-      const k = Math.imul(a, 1836311903) ^ Math.imul(b, 2971215073);
-      const n = Math.imul(k ^ (k >>> 16), 0x45d9f3b);
-      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
-    };
-    const t = fade(x - ix);
-    return mix(
-      mix(hash(ix, iy), hash(ix + 1, iy), t),
-      mix(hash(ix, iy + 1), hash(ix + 1, iy + 1), t),
-      fade(y - iy),
-    );
-  }
-  for (let y = 0; y < size; y++)
+  const previous = new Float32Array(size);
+  for (let y = 0; y < size; y++) {
+    let northwest = 0;
     for (let x = 0; x < size; x++) {
-      const u = x / size,
-        v = y / size;
-      const ridge = Math.min(1, Math.pow(Math.hypot(u - 0.49, v - 0.53) * 1.9, 3) + 0.1);
-      let h = 0;
-      for (let f = 4; f <= 128; f *= 2) h += noise(u * f + 7, v * f + 4) * Math.pow(4 / f, 1.25);
-      heights[y * size + x] = h * ridge;
+      const h = field.height((x + 0.5) / s, (y + 0.5) / s);
+      let before = h;
+      if (x && y) {
+        before = northwest;
+      }
+      northwest = previous[x]!;
+      previous[x] = h;
+      const slope = (h - before) * INK.slopeScale * s;
+      let shade = Math.max(INK.low, Math.min(INK.high, slope));
+      if (Math.floor(h / INK.contourStep) !== Math.floor(before / INK.contourStep)) {
+        shade += INK.contourShade;
+      }
+      // 明亮制图色带：河谷柔和浅青绿，向高地平滑过渡到暖白石色，与三维白模视觉统一。
+      const ratio = Math.min(1, Math.max(0, h / INK.elevationSpan));
+      const baseRed = INK.lowRed + (INK.highRed - INK.lowRed) * ratio;
+      const baseGreen = INK.lowGreen + (INK.highGreen - INK.lowGreen) * ratio;
+      const baseBlue = INK.lowBlue + (INK.highBlue - INK.lowBlue) * ratio;
+      const i = INK.channels * (y * size + x);
+      raster.data[i] = byte(baseRed + shade);
+      raster.data[i + 1] = byte(baseGreen + shade);
+      raster.data[i + 2] = byte(baseBlue + shade * INK.shadeBlueBias);
+      raster.data[i + 3] = INK.alpha;
     }
-  for (let i = 0; i < heights.length; i++) {
-    const h = heights[i]!,
-      before = heights[i - size - 1] ?? h;
-    const contour = Math.floor(h * 24) !== Math.floor(before * 24);
-    const light =
-      Math.max(-11, Math.min(25, (h - before) * 1500 * s)) + h * 16 + (contour ? 19 : 0);
-    raster.data.set([7 + light * 0.44, 29 + light * 1.25, 39 + light * 1.27, 255], 4 * i);
   }
   ctx.putImageData(raster, 0, 0);
-  const water = waterFor(terrainKind);
+
+  /**
+   * 描出与预览网格相同的原始水系边界。
+   * @throws 画布绘制失败时抛出错误。
+   */
   function trace(points: Point2D[]): void {
     ctx.beginPath();
     for (const [i, { x, y }] of points.entries()) {
-      if (!i) ctx.moveTo(x * s, y * s);
-      else ctx.lineTo(x * s, y * s);
+      if (!i) {
+        ctx.moveTo(x * s, y * s);
+      } else {
+        ctx.lineTo(x * s, y * s);
+      }
     }
   }
+  const water = waterFor(terrainKind);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const { points, width = 14 } of water.lines) {
+  for (const { points, width = INK.minimumWidth } of water.lines) {
     trace(points);
     for (const [w, color] of [
-      [width + 10, '#58e5f533'],
-      [width + 2, '#61dbeb'],
-      [width, '#07587a'],
-      [width - 9, '#067190'],
-      [width - 12, '#03415e'],
+      [width + INK.bank, '#d2e4e8'],
+      [width + INK.rim, '#eef7fc'],
+      [width, '#94cde9'],
+      [Math.max(2, width - INK.inset), '#7cbde0'],
     ] as const) {
       ctx.lineWidth = w * s;
       ctx.strokeStyle = color;
@@ -86,10 +130,10 @@ export function paintTerrain(
   for (const { rings } of water.polygons) {
     trace(rings[0]!);
     ctx.closePath();
-    ctx.fillStyle = '#07587a';
+    ctx.fillStyle = '#94cde9';
     ctx.fill();
-    ctx.strokeStyle = '#38bdf88c';
-    ctx.lineWidth = 3 * s;
+    ctx.strokeStyle = '#e7f4fb';
+    ctx.lineWidth = INK.lakeRim * s;
     ctx.stroke();
   }
 }

@@ -1,3 +1,7 @@
+import { projectSchema, EXTRA_LAYER_DEFAULT } from '../src/core/schema';
+import { createDefaultLayers } from '../src/core/presets';
+import { paintInk } from '../src/core/protocol/draw-ink';
+import { renderBlueprint, requireInk } from '../src/core/renderer';
 import { createCanvas } from '@napi-rs/canvas';
 import { describe, it, expect } from 'vitest';
 import { frame, pixelCenter, toPlan, toWorld } from '../src/core/protocol/coordinates';
@@ -32,7 +36,7 @@ describe('smp-bundle v1', () => {
     expect(() => pixelCenter(game, 2048, 0, 2048)).toThrow();
   });
   it('开放 JSON Schema 与实现同步', () => {
-    expect(JSON.parse(readFileSync('public/protocol/smp-bundle-v1.schema.json', 'utf8'))).toEqual(
+    expect(JSON.parse(readFileSync('protocol/smp-bundle-v1.schema.json', 'utf8'))).toEqual(
       JSON.parse(JSON.stringify(bundleJsonSchema())),
     );
   });
@@ -111,16 +115,20 @@ describe('smp-bundle v1', () => {
     expect(unpack(await packMap(v, nodeIO))).toEqual(v);
     await expect(packMap({ ...p, terrainMode: 'photo' }, nodeIO)).rejects.toThrow();
   });
-  it('仅打包选中要素及真 RGBA，拒绝乱序、空图、错版、尺寸不符和损坏数据', async () => {
+  it('保留完整规划且仅渲染选中层透明 PNG，拒绝乱序、重复、空层、错版、尺寸不符和损坏数据', async () => {
     const p = template('harbor-peninsula');
     p.layers.zones.visible = false;
     p.layers.transit.opacity = 0;
     const b = packOverlay(p, 2048, nodeIO);
-    expect(b.plan.zones).toHaveLength(0);
-    expect(b.plan.transit).toHaveLength(0);
+    expect(b.plan.zones.length).toBe(p.plan.zones.length);
+    expect(b.plan.transit.length).toBe(p.plan.transit.length);
     expect(b.layers.map((l) => l.id)).toEqual(['arterials', 'highways', 'notes']);
     const valid = await decodeBundle(JSON.parse(encodeBundle(b)), nodeIO);
-    expect(unpack(valid, p).terrain).toEqual(p.terrain);
+    const restored = unpack(valid, p);
+    expect(restored.terrain).toEqual(p.terrain);
+    expect(restored.plan.zones.length).toBe(p.plan.zones.length);
+    expect(restored.layers.zones.visible).toBe(false);
+    expect(restored.layers.highways.visible).toBe(true);
     expect(() => unpack(valid, { ...p, mapId: 'other' })).toThrow(/地图 ID/);
     expect(() => packOverlay(p, 2048, nodeIO, ['notes', 'notes'])).toThrow();
     expect(() =>
@@ -129,8 +137,8 @@ describe('smp-bundle v1', () => {
     for (const edit of [
       { size: 4096 },
       { layers: b.layers.slice().reverse() },
-      { layers: b.layers.slice(1) },
       { layers: [b.layers[0], b.layers[0], b.layers[2]] },
+      { plan: { ...b.plan, notes: [] } },
     ]) {
       expect(bundleSchema.safeParse({ ...b, ...edit }).success).toBe(false);
     }
@@ -144,4 +152,134 @@ describe('smp-bundle v1', () => {
     blank.getContext('2d').fillRect(0, 0, 2048, 2048);
     await expect(replace(blank.toDataURL())).rejects.toThrow();
   }, 30000);
+});
+
+const INK_TEST = Object.freeze({
+  size: 2048,
+  side: 1000,
+  start: { x: 200, y: 500 },
+  end: { x: 800, y: 500 },
+  center: { x: 500, y: 500 },
+  facility: { x: 200, y: 300 },
+  alpha: 3,
+  band: 8,
+  opacity: 0.52,
+});
+
+it('旧工程八层自动补全且保留原配置，拒绝缺失旧键和非法新图层', () => {
+  const project = newProject('cs2', '八层工程', null, 'photo', null);
+  const layers = { ...project.layers };
+  Reflect.deleteProperty(layers, 'underground');
+  Reflect.deleteProperty(layers, 'facilities');
+  layers.transit.opacity = INK_TEST.opacity;
+  const old = { ...project, layers };
+  const parsed = projectSchema.parse(old);
+  expect(parsed.layers.underground).toEqual(EXTRA_LAYER_DEFAULT);
+  expect(parsed.layers.facilities).toEqual(EXTRA_LAYER_DEFAULT);
+  expect(parsed.layers.transit.opacity).toBe(INK_TEST.opacity);
+  expect(layers).not.toHaveProperty('facilities');
+  expect(
+    projectSchema.safeParse({
+      ...old,
+      layers: { ...layers, facilities: { visible: true, opacity: -1 } },
+    }).success,
+  ).toBe(false);
+  Reflect.deleteProperty(layers, 'zones');
+  expect(projectSchema.safeParse(old).success).toBe(false);
+});
+
+it('地下层与设施可独立描红，透视只改变画布权重，分类过滤不改动规划', () => {
+  const { plan } = newProject('cs2', '立体图层', null, 'photo', null);
+  const { start, end, facility, center, size, side, alpha, band } = INK_TEST;
+  plan.transit = [
+    {
+      id: 'subway',
+      name: '地铁',
+      mode: 'metro',
+      stops: [start, end],
+    },
+  ];
+  plan.landmarks = [
+    {
+      id: 'clinic',
+      kind: 'hospital',
+      name: '医院',
+      position: facility,
+    },
+  ];
+  const original = JSON.stringify(plan);
+  const layers = createDefaultLayers();
+  for (const layer of Object.values(layers)) {
+    layer.visible = false;
+  }
+  const ctx = createCanvas(size, size).getContext('2d') as unknown as CanvasRenderingContext2D;
+  const ink = (p: typeof facility | typeof center): number => {
+    const x = Math.round((p.x * size) / side);
+    const y = Math.round((p.y * size) / side);
+    const data = ctx.getImageData(x - band, y - band, band * 2, band * 2).data;
+    return Math.max(...data.filter((_, i) => i % 4 === alpha));
+  };
+  expect(() => requireInk(plan, layers)).toThrow();
+  layers.underground.visible = true;
+  requireInk(plan, layers);
+  paintInk(ctx, plan, layers, size);
+  expect(ink(center)).toBeGreaterThan(0);
+  expect(ink(facility)).toBe(0);
+  layers.underground.visible = false;
+  layers.facilities.visible = true;
+  requireInk(plan, layers);
+  paintInk(ctx, plan, layers, size);
+  expect(ink(center)).toBe(0);
+  expect(ink(facility)).toBeGreaterThan(0);
+  const options = {
+    layers,
+    size,
+    transparentBackground: false,
+    terrainImage: null,
+    geojsonOverlay: null,
+    includeLegend: false,
+    includeAuthorBadge: false,
+    selectedItem: null,
+    draftPoints: [],
+    showControlHandles: false,
+    viewLevel: 'underground' as const,
+    facilityGroups: { transport: true, civic: false, utility: true },
+  };
+  renderBlueprint(ctx, plan, options);
+  const pixel = (): number[] => Array.from(ctx.getImageData(size / 2, size / 2, 1, 1).data);
+  const background = pixel();
+  expect(
+    Array.from(ctx.getImageData((facility.x * size) / side, (facility.y * size) / side, 1, 1).data),
+  ).toEqual(background);
+  layers.underground.visible = true;
+  renderBlueprint(ctx, plan, options);
+  expect(pixel()).not.toEqual(background);
+  expect(JSON.stringify(plan)).toBe(original);
+});
+
+it('v1 仅含地铁或公路隧道的旧图纸仍能导出，保留原始竖向与控制点', () => {
+  const project = newProject('cs2', '地下通道', null, 'photo', null);
+  const points = [INK_TEST.start, INK_TEST.end];
+  project.plan.transit = [
+    {
+      id: 'subway',
+      name: '地铁',
+      mode: 'metro',
+      stops: points,
+    },
+  ];
+  project.plan.roads = [
+    {
+      id: 'tunnel',
+      name: '隧道',
+      grade: 'tunnel',
+      tier: 'arterial',
+      points,
+    },
+  ];
+  const before = structuredClone(project);
+  const bundle = packOverlay(project, INK_TEST.size, nodeIO);
+  expect(bundle.layers.map((item) => item.id)).toEqual(['arterials', 'transit']);
+  expect(bundle.plan).toEqual(before.plan);
+  expect(project).toEqual(before);
 });

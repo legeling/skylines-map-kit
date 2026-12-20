@@ -1,9 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { assemble, readSurvey } from '../src/content/atlas/atlas';
 import { officialMaps } from '../src/content/atlas/official';
 import { sheetCaption } from '../src/content/game-maps/sheets';
-import { locations, type Location } from '../src/content/atlas/locations';
 import { SAMPLE_PRESETS } from '../src/core/presets';
 import { type Manifest, buildKit, kitLimit, readKit } from '../src/core/terrain/package';
 import { kitOverlay } from '../src/core/terrain/ink';
@@ -19,8 +16,11 @@ interface CatalogItem {
   heightmap: boolean;
   source?: string;
   tag?: string;
-  world?: boolean;
 }
+/**
+ * 列出教学案例和官方地图参考图，均不附带游戏实测高程。
+ * @throws 无。
+ */
 export function catalog(): CatalogItem[] {
   return [
     ...SAMPLE_PRESETS.map(({ id, label, plan }) => ({
@@ -39,29 +39,7 @@ export function catalog(): CatalogItem[] {
       heightmap: false,
       source: '游戏选图参考 · 未校准',
     })),
-    ...locations.map((p) => ({
-      id: p.id,
-      label: p.city,
-      title: p.city + ' · ' + p.subtitle,
-      game: p.game,
-      tag: p.tag,
-      heightmap: true,
-      source: 'SRTMGL1.003',
-      world: p.game === 'cs2',
-    })),
   ];
-}
-export function loadAtlas(place: Location, empty = false): Project {
-  const get = (file: string): Buffer =>
-    readFileSync(new URL('../public/maps/' + place.id + '/' + file, import.meta.url));
-  const survey = readSurvey(place, JSON.parse(get('survey.json').toString()));
-  return assemble(
-    place,
-    survey,
-    get('height.png'),
-    place.game === 'cs2' ? get('world.png') : undefined,
-    empty ? 'terrain' : 'full',
-  );
 }
 export const mapOptions = z.strictObject({
   file: z.string().min(1),

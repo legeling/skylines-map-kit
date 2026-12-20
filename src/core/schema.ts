@@ -1,5 +1,6 @@
 import { cartoFrameSchema } from './carto/reference';
 import { categorySchema, librarySchema } from './model-spec';
+import { surveySchema, waterSurfaceSchema } from './survey';
 import { z } from 'zod';
 import type { MapPlan } from '../types/planner';
 
@@ -12,6 +13,60 @@ const line = z
   .min(2)
   .refine((p) => p.some((q) => q.x !== p[0]?.x || q.y !== p[0]?.y), '线路长度为零');
 export const groups = ['roads', 'interchanges', 'zones', 'transit', 'notes'] as const;
+export const roadCurveSchema = z.enum(['fillet', 'spline']);
+export const gradeSchema = z.enum(['ground', 'elevated', 'tunnel']);
+export const zoneStyleSchema = z.enum(['grid', 'organic', 'waterfront', 'campus']);
+export const phaseSchema = z.literal([1, 2, 3, 4]);
+const target = z.number().int().nonnegative().optional();
+export const interchangeKindSchema = z.enum([
+  'cloverleaf',
+  'trumpet',
+  'stack',
+  'roundabout',
+  'diamond',
+  'turbine',
+  'parclo',
+  'y_stack',
+]);
+export const interchangeSizeSchema = z.enum(['compact', 'standard', 'loose']);
+export const transitModeSchema = z.enum([
+  'bus',
+  'metro',
+  'train',
+  'freight_rail',
+  'tram',
+  'ferry',
+  'monorail',
+  'cable_car',
+  'bike_route',
+]);
+export const landmarkKindSchema = z.enum([
+  'civic',
+  'hospital',
+  'police',
+  'train_station',
+  'freight_station',
+  'airport',
+  'port',
+  'transit_hub',
+  'park_ride',
+  'power',
+  'water',
+  'university',
+  'park_eco',
+  'fire',
+  'school',
+  'culture',
+  'recycling',
+  'bus_station',
+  'bus_stop',
+  'taxi_stand',
+  'metro_station',
+  'bike_hub',
+  'cemetery',
+  'post_telecom',
+  'sewage',
+]);
 export const planSchema = z
   .strictObject({
     schemaVersion: z.literal('1.0'),
@@ -19,18 +74,27 @@ export const planSchema = z
     summary: label,
     gameVersion: z.enum(['cs1', 'cs2']),
     mapSizeKm: z.number().min(0.1).max(1000),
+    officialMapId: label.optional(),
     roads: z.array(
       z.strictObject({
         ...feature,
-        tier: z.enum(['highway', 'arterial', 'collector']),
+        tier: z.enum(['highway', 'arterial', 'collector', 'local']),
         lanes: z.number().int().positive().optional(),
+        curve: roadCurveSchema.optional(),
+        grade: gradeSchema.optional(),
+        oneway: z.boolean().optional(),
+        busLane: z.boolean().optional(),
+        bikeLane: z.boolean().optional(),
+        pedestrian: z.boolean().optional(),
+        scenic: z.boolean().optional(),
         points: line,
       }),
     ),
     interchanges: z.array(
       z.strictObject({
         ...feature,
-        kind: z.enum(['cloverleaf', 'trumpet', 'stack', 'roundabout', 'diamond']),
+        kind: interchangeKindSchema,
+        size: interchangeSizeSchema.optional(),
         position: point,
       }),
     ),
@@ -38,6 +102,10 @@ export const planSchema = z
       z.strictObject({
         ...feature,
         category: categorySchema,
+        style: zoneStyleSchema.optional(),
+        phase: phaseSchema.optional(),
+        targetPopulation: target,
+        targetJobs: target,
         polygon: z
           .array(point)
           .min(3)
@@ -56,7 +124,9 @@ export const planSchema = z
     transit: z.array(
       z.strictObject({
         ...feature,
-        mode: z.enum(['metro', 'train', 'tram', 'ferry']),
+        mode: transitModeSchema,
+        grade: gradeSchema.optional(),
+        phase: phaseSchema.optional(),
         stops: line,
       }),
     ),
@@ -69,15 +139,45 @@ export const planSchema = z
         severity: z.enum(['info', 'tip', 'warning']),
       }),
     ),
+    landmarks: z
+      .array(
+        z.strictObject({
+          ...feature,
+          subtitle: z.string().trim().min(1).max(1024).optional(),
+          kind: landmarkKindSchema,
+          cluster: label.optional(),
+          phase: phaseSchema.optional(),
+          position: point,
+        }),
+      )
+      .optional(),
   })
   .superRefine((plan, ctx) => {
     const ids = new Set<string>();
-    for (const group of groups)
+    for (const group of groups) {
       plan[group].forEach(({ id }, i) => {
-        if (ids.has(id))
-          ctx.addIssue({ code: 'custom', message: '要素 ID 重复', path: [group, i, 'id'] });
+        if (ids.has(id)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: '要素 ID 重复',
+            path: [group, i, 'id'],
+          });
+        }
         ids.add(id);
       });
+    }
+    if (plan.landmarks) {
+      plan.landmarks.forEach(({ id }, i) => {
+        if (ids.has(id)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: '要素 ID 重复',
+            path: ['landmarks', i, 'id'],
+          });
+        }
+        ids.add(id);
+      });
+    }
   });
 export const connectionSchema = z.strictObject({
   id: label,
@@ -107,8 +207,8 @@ export const overlay = z.strictObject({
     }),
   ),
 });
-// Carto's transport and building attributes are project metadata. V1 stays geometry-only.
-const projectVectors = overlay.extend({
+// 完整测绘矢量定义，由 project.json 与 map-bundle 共用，避免交换时丢失交通分类、高架标高与建筑属性。
+export const projectVectors = overlay.extend({
   lines: z.array(
     overlay.shape.lines.element.extend({
       transport: z.enum(['road', 'path', 'rail', 'navigation', 'air']).optional(),
@@ -122,8 +222,29 @@ const projectVectors = overlay.extend({
     }),
   ),
 });
+// v1 分层交换仍只接受五种图纸。工作台的独立显示层由 presets 扩展。
 export const blueprintIds = ['zones', 'highways', 'arterials', 'transit', 'notes'] as const;
-const layerIds = ['terrain', 'geojson', 'grid', ...blueprintIds] as const;
+const layerState = z.strictObject({
+  visible: z.boolean(),
+  opacity: z.number().min(0).max(1),
+});
+export const EXTRA_LAYER_DEFAULT = Object.freeze({
+  visible: true,
+  opacity: 1,
+});
+// 仅为旧工程不存在的两个键补默认值。原有八个键和未知键仍严格校验。
+const projectLayers = z.strictObject({
+  terrain: layerState,
+  geojson: layerState,
+  grid: layerState,
+  zones: layerState,
+  highways: layerState,
+  arterials: layerState,
+  transit: layerState,
+  underground: layerState.default(() => ({ ...EXTRA_LAYER_DEFAULT })),
+  facilities: layerState.default(() => ({ ...EXTRA_LAYER_DEFAULT })),
+  notes: layerState,
+});
 export const mapIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$/);
 export const elevationSchema = z
   .strictObject({ minM: z.number(), maxM: z.number() })
@@ -137,15 +258,10 @@ export const terrainKinds = [
 const landscapeSchema = z.strictObject({
   carto: cartoFrameSchema.optional(),
   cok: z.strictObject({ kind: z.enum(['map', 'save']) }).optional(),
-  waterSurface: z
-    .strictObject({
-      side: z.number().int().min(2).max(256),
-      levels: z.array(z.number().nullable()).max(256 * 256),
-    })
-    .refine(({ side, levels }) => levels.length === side * side, '水面高程样本数量与图幅不符')
-    .optional(),
+  waterSurface: waterSurfaceSchema.optional(),
   waterM: z.number().optional(),
   derivedPolygons: z.number().int().nonnegative().optional(),
+  survey: surveySchema.optional(),
   source: z
     .strictObject({
       dataset: z.literal('SRTMGL1.003'),
@@ -172,10 +288,7 @@ export const projectSchema = z
     models: librarySchema.optional(),
     terrainMode: z.enum([...terrainKinds, 'diagram', 'photo', 'height']).optional(),
     plan: planSchema,
-    layers: z.record(
-      z.enum(layerIds),
-      z.strictObject({ visible: z.boolean(), opacity: z.number().min(0).max(1) }),
-    ),
+    layers: projectLayers,
     terrain: z
       .string()
       .max(64 * 1024 * 1024)
@@ -208,7 +321,7 @@ export const projectSchema = z
       });
     if (
       meta.waterSurface &&
-      ((!meta.carto && !meta.cok) ||
+      ((!meta.carto && !meta.cok && !meta.survey) ||
         !meta.derivedPolygons ||
         meta.waterM !== undefined ||
         !doc.geojson ||

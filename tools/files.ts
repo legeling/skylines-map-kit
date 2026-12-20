@@ -6,37 +6,102 @@ import { localRange } from '../src/core/terrain/grid';
 import { createCanvas, loadImage, ImageData } from '@napi-rs/canvas';
 import { z } from 'zod';
 import { createDefaultLayers } from '../src/core/presets';
-import { renderBlueprint, fullLayers, requireInk } from '../src/core/renderer';
+import { requireInk } from '../src/core/renderer';
+import { paintCalibration, paintConstruction } from '../src/core/construction';
+import {
+  posterDimensions,
+  posterSheetSchema,
+  renderShowcasePoster,
+} from '../src/core/poster-renderer';
+import { decodeWaterMask } from '../src/core/survey';
+import { isSample } from '../src/core/surfaces';
 import { readDocument, validatePlan, groups, blueprintIds } from '../src/core/schema';
 import { parseGeoJsonOverlay } from '../src/core/geojson-parser';
 import type { MapPlan, GeoJsonOverlay } from '../src/types/planner';
 
-export const mode = z.enum(['cs2', 'cs1', 'showcase']);
+export const mode = z.enum(['cs2', 'cs1', 'showcase', 'calibration']);
 export const size = z.union([z.literal(2048), z.literal(4096)]);
 export const selection = z.array(z.enum(blueprintIds)).min(1);
 export const patch = z.strictObject({
-  group: z.enum(groups),
+  group: z.enum([...groups, 'landmarks']),
   id: z.string().min(1),
   changes: z.record(z.string(), z.unknown()).optional(),
   action: z.enum(['add', 'update', 'remove']),
 });
+/**
+ * 在规划副本上应用要素补丁，首次添加地标时补齐可选集合。
+ * @throws 要素缺失、重复、变更无效或完整规划校验失败时抛出错误。
+ */
 export function revise(plan: MapPlan, ops: z.infer<typeof patch>[]): MapPlan {
   const copy = structuredClone(plan);
   for (const { action, id, changes, group } of ops) {
-    const rows = copy[group],
+    if (group === 'landmarks') {
+      copy.landmarks ??= [];
+    }
+    const rows = copy[group]!,
       index = rows.findIndex((f) => f.id === id);
-    if ((action === 'add') === (index !== -1)) throw new Error('要素 ID 不存在或新增时重复: ' + id);
+    if ((action === 'add') === (index !== -1)) {
+      throw new Error('要素 ID 不存在或新增时重复: ' + id);
+    }
     if (action === 'remove') {
-      if (changes) throw new Error('删除时不能附带 changes');
+      if (changes) {
+        throw new Error('删除时不能附带 changes');
+      }
       rows.splice(index, 1);
       continue;
     }
-    if (!changes || 'id' in changes || !Object.keys(changes).length)
+    if (!changes || 'id' in changes || !Object.keys(changes).length) {
       throw new Error('changes 必须有内容且不能包含 id');
-    const row = { ...rows[index], ...changes, id };
-    Object.assign(rows, { [index < 0 ? rows.length : index]: row });
+    }
+    let target = index;
+    if (target < 0) {
+      target = rows.length;
+    }
+    Object.assign(rows, { [target]: { ...rows[index], ...changes, id } });
   }
   return validatePlan(copy);
+}
+
+const POSTER = Object.freeze({
+  metresPerKm: 1000,
+  terrainSide: 2048,
+});
+
+/**
+ * 将高度图和原始水域掩膜转为一张卫星色带底图，外部图片按原样交给海报合成。
+ * @throws 高度图或图片解码失败时抛出错误。
+ */
+async function background(
+  project: ReturnType<typeof readDocument>['project'],
+  size: number,
+  image?: Buffer,
+): Promise<CanvasImageSource | null> {
+  if (image) {
+    return (await loadImage(image)) as unknown as CanvasImageSource;
+  }
+  if (!project?.terrain || isSample(project.terrainMode)) {
+    return null;
+  }
+  const bytes = Buffer.from(project.terrain.split(',')[1]!, 'base64');
+  if (project.terrainMode !== 'height') {
+    return (await loadImage(bytes)) as unknown as CanvasImageSource;
+  }
+  const mask = project.landscape?.survey?.waterMask;
+  const relief = {
+    ...decodeHeight(bytes),
+    ...(project.elevation ?? localRange(project.plan.gameVersion)),
+    waterM: project.landscape?.waterM,
+    waterMask: mask && decodeWaterMask(mask),
+  };
+  const n = Math.min(size, POSTER.terrainSide);
+  const drawing = createCanvas(n, n);
+  const rgba = shade(relief, {
+    side: n,
+    spanM: project.plan.mapSizeKm * POSTER.metresPerKm,
+    palette: 'satellite',
+  });
+  drawing.getContext('2d').putImageData(new ImageData(rgba, n, n), 0, 0);
+  return drawing as unknown as CanvasImageSource;
 }
 
 export class Files {
@@ -112,67 +177,92 @@ export class Files {
       data: canvas.toDataURL('image/jpeg', 0.82).split(',')[1]!,
     };
   }
+  /**
+   * 展示图使用独立竖版画布，游戏描红只经过协议共用的透明绘制路径。
+   * @throws 参数冲突、源文件无效、没有可见墨迹或文件写入失败时抛出错误。
+   */
   async render(options: {
     file: string;
     out: string;
     mode: z.infer<typeof mode>;
     size: z.infer<typeof size>;
     layers?: z.infer<typeof selection>;
+    sheet?: z.infer<typeof posterSheetSchema>;
     image?: string;
     geo?: string;
   }): Promise<{ path: string; bytes: number; size: number }> {
-    const { file, out, size, mode, layers: ids, image, geo } = options;
-    if (mode === 'cs1' && basename(out) !== 'overlay.png')
-      throw new Error('CS1 文件名必须为 overlay.png');
-    const { project, plan } = await this.document(file);
-    const layers = createDefaultLayers();
+    const { file, out, size, mode, layers: ids, image, geo, sheet } = options;
     const showcase = mode === 'showcase';
-    if (showcase && ids) throw new Error('展示总图包括所有图层，不能单选');
-    for (const layer of Object.values(layers)) Object.assign(layer, project?.layers[layer.id]);
-    if (ids) for (const id of blueprintIds) layers[id].visible = ids.includes(id);
-    if (!showcase) requireInk(plan, layers);
-    const bytes =
-      showcase &&
-      (image
-        ? await this.image(image)
-        : project?.terrain
-          ? Buffer.from(project.terrain.split(',')[1]!, 'base64')
-          : null);
-    const terrain = await (async () => {
-      if (!bytes) return null;
-      if (!image && project?.terrainMode === 'height' && (project.elevation || project.landscape)) {
-        const relief = {
-          ...decodeHeight(bytes),
-          ...(project.elevation ?? localRange(project.plan.gameVersion)),
-          waterM: project.landscape?.waterM,
-        };
-        const n = Math.min(size, 2048);
-        const drawing = createCanvas(n, n);
-        drawing
-          .getContext('2d')
-          .putImageData(
-            new ImageData(shade(relief, { side: n, spanM: plan.mapSizeKm * 1000 }), n, n),
-            0,
-            0,
-          );
-        return drawing;
+    const calibration = mode === 'calibration';
+    if (mode === 'cs1' && basename(out) !== 'overlay.png') {
+      throw new Error('CS1 文件名必须为 overlay.png');
+    }
+    if (showcase && ids) {
+      throw new Error('展示总图包括所有图层，不能单选');
+    }
+    if (calibration && ids) {
+      throw new Error('校准图包含完整对位标记，不能单选图层');
+    }
+    if (!showcase && sheet !== undefined) {
+      throw new Error('sheet 仅适用于 showcase 模式');
+    }
+    const { project, plan } = await this.document(file);
+    let height: number = size;
+    if (showcase) {
+      height = posterDimensions(size).height;
+    }
+    const canvas = createCanvas(size, height);
+    const ctx = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
+    if (calibration) {
+      let anchors: GeoJsonOverlay | null = project?.geojson ?? null;
+      if (geo) {
+        anchors = await this.geo(geo);
       }
-      return loadImage(bytes);
-    })();
-    const canvas = createCanvas(size, size);
-    // Skia implements the Canvas 2D drawing subset used by the shared renderer.
-    renderBlueprint(canvas.getContext('2d') as unknown as CanvasRenderingContext2D, plan, {
-      size,
-      layers: showcase ? fullLayers(layers) : layers,
-      terrainImage: terrain as unknown as HTMLImageElement | null,
-      geojsonOverlay: showcase ? (geo ? await this.geo(geo) : (project?.geojson ?? null)) : null,
-      transparentBackground: !showcase,
-      includeLegend: showcase,
-      includeAuthorBadge: showcase,
-      selectedItem: null,
-      draftPoints: [],
-      showControlHandles: false,
-    });
+      paintCalibration(ctx, plan, size, anchors);
+    } else if (showcase) {
+      let bytes: Buffer | undefined;
+      if (image) {
+        bytes = await this.image(image);
+      }
+      let geojsonOverlay = project?.geojson;
+      if (geo) {
+        geojsonOverlay = await this.geo(geo);
+      } else if (
+        geojsonOverlay &&
+        !image &&
+        (project?.landscape?.survey?.waterMask || project?.landscape?.waterM !== undefined)
+      ) {
+        geojsonOverlay = {
+          ...geojsonOverlay,
+          polygons: geojsonOverlay.polygons.filter((p) => p.kind !== 'water'),
+        };
+      }
+      const kind = project?.terrainMode;
+      let terrainKind;
+      if (isSample(kind)) {
+        terrainKind = kind;
+      }
+      renderShowcasePoster(ctx, plan, {
+        size,
+        sheet,
+        terrainImage: await background(project, size, bytes),
+        terrainKind,
+        photo: !!image || kind === 'photo',
+        geojsonOverlay,
+      });
+    } else {
+      const layers = createDefaultLayers();
+      for (const layer of Object.values(layers)) {
+        Object.assign(layer, project?.layers[layer.id]);
+      }
+      if (ids) {
+        for (const id of blueprintIds) {
+          layers[id].visible = ids.includes(id);
+        }
+      }
+      requireInk(plan, layers);
+      paintConstruction(ctx, plan, layers, size);
+    }
     const png = await canvas.encode('png');
     return { path: await this.save(out, png), bytes: png.length, size };
   }

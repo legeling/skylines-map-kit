@@ -1,39 +1,129 @@
+import { posterSheetSchema } from '../src/core/poster-renderer';
 import { catalog, mapOptions, mapAction } from './maps';
 import { readKit, kitLimit } from '../src/core/terrain/package';
 import { template, nodeIO, pack, extract, packOptions, unpackOptions } from './exchange';
 import { bundleJsonSchema } from '../src/core/protocol/schema';
 import { cartoPrompt } from '../src/core/geojson-parser';
 import { parseArgs } from 'node:util';
-import { resolve } from 'node:path';
-import { Files, mode, size, selection } from './files';
+import { z } from 'zod';
+import { Files, mode, patch, revise, selection, size } from './files';
 import { defaultPort, bridge, push } from './bridge';
-import { start, promptSpec } from './mcp';
+import { promptSpec, saveDistricts, saveStreets } from './plan-ops';
+import { planSchema } from '../src/core/schema';
 import { SAMPLE_PRESETS } from '../src/core/presets';
 import { buildPlanningPrompt, PLANNER_SYSTEM_PROMPT } from '../src/core/prompt-builder';
 import { generateMapPlanViaAi } from '../src/core/ai-client';
+import {
+  analyzeMap,
+  auditModeSchema,
+  auditPlan,
+  probeMap,
+  terraformingSchema,
+  type Region,
+} from '../src/core/planning';
+import type { Point2D } from '../src/types/planner';
+import { discoverMaps } from './discover';
+import { saveNativeRoads, sendPlanToGame } from './game-io';
+import { planningProject, renderReview, reviewSchema } from './review';
+
+const coordinateCount = Object.freeze({
+  point: 2,
+  region: 4,
+});
+
 const help = `smp <command> [file] [options]
 catalog | template --preset ID [--empty] --out project.json
+discover [--dir DIR]
+analyze-map <file> [--region x1,y1,x2,y2] [--out report.json]
+probe-map <file> (--point x,y | --line "x1,y1;x2,y2" | --polygon "x1,y1;x2,y2;x3,y3") [--out probe.json]
+generate-districts <project.json> --seeds seeds.json --out planned.json [--no-preserve-locked] [--no-road-barriers]
+generate-streets <project.json> --out planned.json [--minimum-length N] [--keep-existing]
+audit-plan <file> [--mode default|masterplan] [--terraforming conservative|active] [--out audit.json]
+render-review <file> --out review.png [--resource oil|ore|fertile|fish|all] [--wind] [--view survey|plan|crop] [--size 1024|2048] [--region x1,y1,x2,y2]
 import-cok map.cok --out project.json
+extract-native-roads <project.json> [--out seeded.json]
 map-export project.json --mode kit|height|world --out city.zip|heightmap.png|worldmap.png
 map-check city.zip | map-import city.zip --out restored.json
-sample [--preset ID] [--out plan.json] | validate plan.json | geo map.geojson
+sample [--preset ID] [--out plan.json] | validate plan.json | schema [--out schema.json] | geo map.geojson
+patch <plan-or-project.json> --ops ops.json --out edited.json
 prompt | generate --out new.json [--model gpt-4.1] [--base URL] [--image map.png]
   [--game cs2|cs1] [--style balanced|transit_first|grid_metro|scenic_clusters]
   [--terrain TEXT] [--wind TEXT] [--extra TEXT] [--geo map.geojson]
-render plan.json --mode cs2|cs1|showcase --out map.png [--size 2048|4096]
+render plan.json --mode cs2|cs1|showcase|calibration --out map.png [--size 2048|4096]
+  [--sheet masterplan|traffic|industry|civic] (showcase only)
   [--layers highways,arterials,zones,transit,notes] [--image map.png] [--geo map.geojson]
+send-to-game <plan-or-project.json> [--dir DIR] [--map-id ID] [--name SLUG]
 bundle-schema [--out schema.json] | bundle-check bundle.json
 pack-map project.json --out map.json [--map-id ID] [--connections exits.json]
 pack-overlay project.json --out overlay.json [--map-id ID] [--layers highways,transit] [--size 4096]
 unpack bundle.json --out copy.json [--base project.json] | unpack overlay.json --layer highways --out road.png
-bridge | push plan.json [--map-id ID] | mcp [--root DIR] [--port 4777]
+bridge | push plan.json [--map-id ID]
 OPENAI_API_KEY for OpenAI, SMP_API_KEY for other providers. Outputs must be new files.`;
+
+/**
+ * 拆分逗号坐标，不把空字段转换成零，范围由核心契约校验。
+ * @throws 坐标个数不符或存在空字段时抛出错误。
+ */
+function coordinates(text: string, count: number): number[] {
+  const parts = text.split(',');
+  if (parts.length !== count || parts.some((part) => !part.trim())) {
+    throw new Error('坐标格式错误');
+  }
+  return parts.map(Number);
+}
+
+/**
+ * 将命令行点位转换成规划坐标。
+ * @throws 坐标格式错误时抛出错误。
+ */
+function point(text: string): Point2D {
+  const [x, y] = coordinates(text, coordinateCount.point);
+  if (x === undefined || y === undefined) {
+    throw new Error('坐标格式错误');
+  }
+  return {
+    x,
+    y,
+  };
+}
+
+/**
+ * 将左上、右下四个坐标转换成区域。
+ * @throws 区域格式错误时抛出错误。
+ */
+function region(text?: string): Region | undefined {
+  if (text === undefined) {
+    return undefined;
+  }
+  const [minX, minY, maxX, maxY] = coordinates(text, coordinateCount.region);
+  if (minX === undefined || minY === undefined || maxX === undefined || maxY === undefined) {
+    throw new Error('区域格式错误');
+  }
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+  };
+}
+
+/**
+ * 解析命令行参数并调度本地文件、勘测和渲染操作。
+ * @throws 参数、文件或工具执行失败时交由入口设置非零退出码。
+ */
 async function main(): Promise<void> {
   const str = { type: 'string' } as const;
+  // 仅复核图将风场作为开关，生成提示词仍接收风向文本。
+  const args = process.argv.slice(2);
+  let wind: typeof str | { type: 'boolean' } = str;
+  if (args[0] === 'render-review') {
+    wind = { type: 'boolean' };
+  }
   const {
     values: v,
     positionals: [command, file, ...extra],
   } = parseArgs({
+    args,
     allowPositionals: true,
     options: {
       help: { type: 'boolean', short: 'h' },
@@ -44,6 +134,7 @@ async function main(): Promise<void> {
       layer: str,
       connections: str,
       mode: str,
+      sheet: str,
       size: str,
       layers: str,
       image: str,
@@ -51,12 +142,33 @@ async function main(): Promise<void> {
       game: str,
       style: str,
       terrain: str,
-      wind: str,
+      wind,
       extra: str,
       model: str,
       base: str,
       port: str,
-      root: str,
+      ops: str,
+      dir: {
+        ...str,
+        multiple: true,
+      },
+      region: str,
+      point: str,
+      line: str,
+      polygon: str,
+      terraforming: str,
+      seeds: str,
+      'minimum-length': str,
+      'keep-existing': { type: 'boolean' },
+      'no-preserve-locked': {
+        type: 'boolean',
+      },
+      'no-road-barriers': {
+        type: 'boolean',
+      },
+      view: str,
+      resource: str,
+      name: str,
     },
   });
   if (!command || v.help || command === 'help') {
@@ -66,7 +178,6 @@ async function main(): Promise<void> {
   if (extra.length) throw new Error(help);
   const port = Number(v.port ?? defaultPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('端口无效');
-  if (command === 'mcp') return start(resolve(v.root ?? '.'), port);
   if (command === 'bridge') {
     const server = bridge();
     server.on('error', (err) => {
@@ -80,6 +191,9 @@ async function main(): Promise<void> {
   const output = async (data: unknown): Promise<void> => {
     console.log(v.out ? await files.save(v.out, data) : JSON.stringify(data));
   };
+  if (command === 'discover') {
+    return output(await discoverMaps(v.dir));
+  }
   if (command === 'catalog') return output(catalog());
   if (command === 'map-export' || command === 'map-import') {
     if (command === 'map-export' && v.mode === 'restore')
@@ -99,6 +213,9 @@ async function main(): Promise<void> {
     return output(command === 'sample' ? doc.plan : doc);
   }
   if (command === 'bundle-schema') return output(bundleJsonSchema());
+  if (command === 'schema') {
+    return output(z.toJSONSchema(planSchema));
+  }
   if (command === 'pack-map' || command === 'pack-overlay') {
     const options = packOptions.parse({
       file,
@@ -159,6 +276,87 @@ async function main(): Promise<void> {
     return output(plan);
   }
   if (!file) throw new Error(help);
+  if (command === 'analyze-map') {
+    return output(analyzeMap(await planningProject(files, file), region(v.region)));
+  }
+  if (command === 'probe-map') {
+    let location: Point2D | undefined;
+    if (v.point !== undefined) {
+      location = point(v.point);
+    }
+    return output(
+      probeMap(await planningProject(files, file), {
+        point: location,
+        polyline: v.line?.split(';').map(point),
+        polygon: v.polygon?.split(';').map(point),
+      }),
+    );
+  }
+  if (command === 'generate-districts') {
+    if (!v.seeds || !v.out) {
+      throw new Error('生成分区需要 --seeds 和 --out');
+    }
+    const overrides: { preserveLocked?: boolean; roadBarriers?: boolean } = {};
+    if (v['no-preserve-locked']) {
+      overrides.preserveLocked = false;
+    }
+    if (v['no-road-barriers']) {
+      overrides.roadBarriers = false;
+    }
+    const summary = await saveDistricts(files, {
+      file,
+      out: v.out,
+      seedsFile: v.seeds,
+      ...overrides,
+    });
+    console.log(JSON.stringify(summary));
+    return;
+  }
+  if (command === 'generate-streets') {
+    if (!v.out) {
+      throw new Error('生成街坊支路需要 --out 指定新工程文件');
+    }
+    let minimumLength: number | undefined;
+    if (v['minimum-length'] !== undefined) {
+      minimumLength = Number(v['minimum-length']);
+    }
+    const summary = await saveStreets(files, {
+      file,
+      out: v.out,
+      minimumLength,
+      replaceExisting: !v['keep-existing'],
+    });
+    console.log(JSON.stringify(summary));
+    return;
+  }
+  if (command === 'audit-plan') {
+    return output(
+      auditPlan(await planningProject(files, file), {
+        mode: auditModeSchema.optional().parse(v.mode),
+        terraforming: terraformingSchema.optional().parse(v.terraforming),
+      }),
+    );
+  }
+  if (command === 'render-review') {
+    const opts = reviewSchema.parse({
+      file,
+      out: v.out,
+      size: v.size && Number(v.size),
+      view: v.view,
+      resource: v.resource,
+      wind: v.wind,
+      region: region(v.region),
+    });
+    const { path, size: side, bytes } = await renderReview(files, opts);
+    console.log(
+      JSON.stringify({
+        path,
+        size: side,
+        bytes,
+      }),
+    );
+    return;
+  }
   if (command === 'import-cok') {
     if (!/\.cok$/i.test(file) || !v.out)
       throw new Error('用法：smp import-cok map.cok --out project.json');
@@ -166,10 +364,53 @@ async function main(): Promise<void> {
     if (!project) throw new Error('没有可读的地图');
     return output(project);
   }
+  if (command === 'extract-native-roads') {
+    const summary = await saveNativeRoads(files, {
+      file,
+      out: v.out,
+    });
+    console.log(JSON.stringify(summary));
+    return;
+  }
+  if (command === 'send-to-game') {
+    if (v.dir && v.dir.length > 1) {
+      throw new Error('send-to-game 仅支持一个 --dir 目录');
+    }
+    const shipped = await sendPlanToGame(files, {
+      file,
+      dir: v.dir?.[0],
+      mapId: v['map-id'],
+      name: v.name,
+    });
+    console.log(JSON.stringify(shipped));
+    return;
+  }
   if (command === 'geo') return output(await files.geo(file));
+  if (command === 'patch') {
+    if (!v.ops || !v.out) {
+      throw new Error('用法：smp patch <file> --ops ops.json --out edited.json');
+    }
+    const rawOps: unknown = JSON.parse((await files.read(v.ops, ['.json'])).toString());
+    const ops = z.array(patch).min(1).parse(rawOps);
+    const doc = await files.document(file);
+    const updatedPlan = revise(doc.plan, ops);
+    let nextDoc: unknown = updatedPlan;
+    if (doc.project) {
+      nextDoc = {
+        ...doc.project,
+        plan: updatedPlan,
+      };
+    }
+    console.log(JSON.stringify({ path: await files.save(v.out, nextDoc) }));
+    return;
+  }
   if (command === 'render') {
     const target = mode.parse(v.mode ?? 'cs2');
-    const out = v.out ?? (target === 'cs1' ? 'overlay.png' : target + '.png');
+    let defaultName = target + '.png';
+    if (target === 'cs1') {
+      defaultName = 'overlay.png';
+    }
+    const out = v.out ?? defaultName;
     console.log(
       JSON.stringify(
         await files.render({
@@ -177,6 +418,7 @@ async function main(): Promise<void> {
           out,
           size: size.parse(Number(v.size ?? 2048)),
           mode: target,
+          sheet: posterSheetSchema.optional().parse(v.sheet),
           layers: selection.optional().parse(v.layers?.split(',')),
           image: v.image,
           geo: v.geo,

@@ -2,10 +2,23 @@ import { z } from 'zod';
 
 export const categorySchema = z.enum([
   'residential_low',
+  'residential_medium',
   'residential_high',
+  'mixed_use',
   'commercial',
-  'industrial',
   'office',
+  'industrial',
+  'agriculture',
+  'forestry',
+  'ore',
+  'oil',
+  'airport',
+  'port',
+  'rail_hub',
+  'university',
+  'power',
+  'water_supply',
+  'sewage',
   'park',
 ]);
 export const modelOptions = z.strictObject({

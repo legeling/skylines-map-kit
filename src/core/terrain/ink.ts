@@ -1,4 +1,4 @@
-import { createDefaultLayers } from '../presets';
+import { createDefaultLayers } from '../preset-index';
 import { drawInk } from '../protocol/draw-ink';
 import type { Project } from '../schema';
 import type { RasterIO } from '../protocol/exchange';
