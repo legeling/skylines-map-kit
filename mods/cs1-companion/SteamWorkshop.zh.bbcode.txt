@@ -1,0 +1,70 @@
+=== 简体中文标题（填进 Steam 的 Simplified Chinese 标题栏）===
+天际线规划器 (Skylines Map Planner) — 1:1 城市规划与贴地施工蓝图
+
+=== 简体中文简介（全选下方全部内容，粘贴进 Steam 的 Simplified Chinese 描述框）===
+[url=https://skylines.lingxiaotian.com][img]https://raw.githubusercontent.com/legeling/skylines-map-kit/main/.github/assets/banner.jpg[/img][/url]
+
+[url=https://skylines.lingxiaotian.com][img]https://raw.githubusercontent.com/legeling/skylines-map-kit/main/.github/assets/workshop/btn-website-zh.png[/img][/url] [url=https://github.com/legeling/skylines-map-kit][img]https://raw.githubusercontent.com/legeling/skylines-map-kit/main/.github/assets/workshop/btn-github-zh.png[/img][/url] [url=https://skylines.lingxiaotian.com][img]https://raw.githubusercontent.com/legeling/skylines-map-kit/main/.github/assets/workshop/btn-qq-zh.png[/img][/url]
+
+[hr][/hr]
+
+[h1]这是什么？[/h1]
+[b]天际线规划器（Skylines Map Planner）[/b] 是一款面向《城市：天际线》的 [b]真 1:1 城市规划与贴地施工蓝图 Mod[/b]。
+它把 [b]「游戏内导出真实地形与原版路网 → AI / 网页做真 1:1 总体规划 → 回到游戏贴地描红施工」[/b] 打通成完整闭环，[b]无需任何前置 Mod，也无需再安装第三方叠图工具[/b]。
+
+所有规划严格按《城市：天际线》真实物理尺寸生成与渲染：
+[list]
+[*]可玩区 [b]17,280 m x 17,280 m[/b]（9 x 9 区块，每块 1,920 m），划区小格 [b]1u = 8 m[/b]，单侧进深 [b]4u = 32 m[/b]
+[*]真实道路路幅（2/4/6 车道 16/24/32 m，高速 8–36 m）与机场、港口、火车站等固定设施真实占地
+[*]直接提取并锁定当前地图原有的高速与铁路，新规划从原版高速精准接出，不错位、不漂移
+[/list]
+
+[hr][/hr]
+
+[h1]三步快速上手[/h1]
+[olist]
+[*][b]游戏内一键导出地图[/b]：启用本 Mod 进图后，点击屏幕右下角可拖动按钮 [b]「规划图」[/b]，再点 [b]「导出地图并复制 AI 提示词」[/b]（同地图无地形/路网改动自动去重）；也可直接点击 [b]「搜当前地图在线规划」[/b] 从官网广场一键下载别人的现成方案。
+[*][b]用 AI 助手或官网生成 1:1 规划[/b]：把剪贴板里的提示词直接粘贴给任意本地 AI 助手（Codex、Cursor、Antigravity 等，提示词会自动引导安装工具并把结果存回同一地图目录）；或把导出的 [code]map.project.json[/code] 拖进 [url=https://skylines.lingxiaotian.com]官网 3D 规划工作台[/url] 在线预览与调整。
+[*][b]回游戏贴地施工[/b]：回到游戏点一下规划名称，高架、地面道路、地下隧道、分区斜线、固定设施外框与参考格立即按 1:1 贴合地形显示，照着描红建城即可。
+[/olist]
+
+[hr][/hr]
+
+[h1]核心特性[/h1]
+[list]
+[*][b]高架 / 地面 / 地下分层清晰渲染[/b]：高架桥带双侧白护栏与桥墩刻度，地面为实色路带，地下隧道为虚线配洞口端杠，严格按「地下 → 地面 → 高架」顺序叠加，立体立交一眼分清上下层。
+[*][b]高对比分区 + 实时悬停识别 + 图例卡[/b]：住宅/商业/办公/工业/公园分区采用细边 + 45 度斜线填充；鼠标指到任意道路、立交或分区，底部自动弹出实时中文名称与类型提示，面板内可随时展开图例。
+[*][b]当前地图智能匹配[/b]：默认只显示匹配当前地图的规划方案（带「本图 / 通用示范 / 其他地图」标记），也可一键切「显示全部地图」。
+[*][b]统一工作目录，告别难找的隐藏文件夹[/b]：所有导出地图与规划方案统一存放在 [code]文档\SkylinesMapPlanner\cs1\<地图名>\[/code]，可在 Mod 选项中自定义路径或一键打开目录清理。
+[/list]
+
+[hr][/hr]
+
+[h1]快捷键一览[/h1]
+[table]
+[tr][th]快捷键 / 操作[/th][th]功能[/th][/tr]
+[tr][td][b]右下角按钮 左键 / 右键[/b][/td][td]左键开关主面板 / 右键秒隐或秒显全部规划线条（可拖拽移动位置）[/td][/tr]
+[tr][td][b]Ctrl + Shift + M[/b][/td][td]开关规划器主面板[/td][/tr]
+[tr][td][b]Ctrl + Shift + H[/b][/td][td]一键隐藏 / 显示全部贴地蓝图[/td][/tr]
+[tr][td][b]Ctrl + Shift + 0[/b][/td][td]循环切换高程层（全层 / 地下 / 地面 / 高架）[/td][/tr]
+[tr][td][b]Ctrl + Shift + 1 ~ 5[/b][/td][td]分别开关高速与立交、市内道路、公交与轨交、分区与设施、地标提示[/td][/tr]
+[tr][td][b]Ctrl + Shift + G[/b][/td][td]切换对齐参考格[/td][/tr]
+[/table]
+
+[hr][/hr]
+
+[h1]兼容性与存档安全[/h1]
+[list]
+[*][b]100% 不修改存档数据[/b]：纯只读地形导出与视图层渲染，随时可禁用或取消订阅，绝不损坏任何存档。
+[*][b]零前置依赖[/b]：无需 Harmony、无需第三方叠图 Mod，兼容主流造景与交通类 Mod（如 TM:PE、Move It、81 Tiles 2 等）。
+[/list]
+
+[hr][/hr]
+
+[h1]相关链接与交流[/h1]
+[list]
+[*]官网与在线 3D 工作台：[url=https://skylines.lingxiaotian.com]https://skylines.lingxiaotian.com[/url]
+[*]开源仓库（含 CS2 版本、CLI 与 AI Skills）：[url=https://github.com/legeling/skylines-map-kit]https://github.com/legeling/skylines-map-kit[/url]
+[*]问题反馈与建议：[url=https://github.com/legeling/skylines-map-kit/issues]GitHub Issues[/url]
+[*]模拟建造玩家 QQ 交流群（别问，问就是在修路）：[b]1106800681[/b]
+[/list]

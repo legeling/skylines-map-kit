@@ -1,0 +1,69 @@
+=== English Title (Paste into Steam's English Title field) ===
+Skylines Map Planner — 1:1 AI City Blueprint & Terrain Overlay
+
+=== English Description (Select everything below and paste into Steam's English Description box) ===
+[url=https://skylines.lingxiaotian.com][img]https://raw.githubusercontent.com/legeling/skylines-map-kit/main/.github/assets/banner.jpg[/img][/url]
+
+[url=https://skylines.lingxiaotian.com][img]https://raw.githubusercontent.com/legeling/skylines-map-kit/main/.github/assets/workshop/btn-website-en.png[/img][/url] [url=https://github.com/legeling/skylines-map-kit][img]https://raw.githubusercontent.com/legeling/skylines-map-kit/main/.github/assets/workshop/btn-github-en.png[/img][/url]
+
+[hr][/hr]
+
+[h1]What is Skylines Map Planner?[/h1]
+[b]Skylines Map Planner[/b] is a true [b]1:1 in-game city planning & terrain-conforming blueprint overlay mod[/b] for Cities: Skylines.
+It connects the entire workflow — [b]export your live map & native roads -> plan at exact 1:1 scale with local AI agents or the web 3D studio -> trace and build directly on terrain[/b] — with [b]zero dependencies and no third-party overlay mod required[/b].
+
+Every road, interchange, zone, and facility matches real Cities: Skylines physical dimensions:
+[list]
+[*]Playable area [b]17,280 m x 17,280 m[/b] (9 x 9 tiles, 1,920 m per tile), zoning cell [b]1u = 8 m[/b], max zone depth [b]4u = 32 m[/b]
+[*]True physical road widths (16/24/32 m urban roads, 8-36 m highways) and real fixed-asset footprints (airports, harbors, rail hubs, universities)
+[*]Locks onto your map's existing highways and railways so new interchanges connect cleanly without misalignment
+[/list]
+
+[hr][/hr]
+
+[h1]3-Step Quick Start[/h1]
+[olist]
+[*][b]Export Your Active Map In-Game[/b]: Click the draggable bottom-right [b]Planner[/b] button and hit [b]Export Map & Copy AI Prompt[/b] (automatic deduplication avoids duplicate exports), or search the built-in online showcase for ready-made plans matching your current map.
+[*][b]Plan with Local AI or Web 3D Studio[/b]: Paste the copied prompt into your local AI coding assistant (Codex, Cursor, Antigravity, etc.) to generate & audit a true 1:1 plan directly into the same map folder — or drop [code]map.project.json[/code] into the [url=https://skylines.lingxiaotian.com]Web 3D Studio[/url].
+[*][b]Trace & Build Directly on Terrain[/b]: Switch back to the game, select your plan, and build directly over terrain-conforming roads, interchanges, transit lines, hatched zones, and alignment grids.
+[/olist]
+
+[hr][/hr]
+
+[h1]Key Features[/h1]
+[list]
+[*][b]Elevation-Aware Rendering[/b]: Elevated viaducts feature crisp white guardrails and pier ticks; ground roads render as solid bands; tunnels draw as dashed lines with portal bars in strict underground -> ground -> elevated order.
+[*][b]Hatched Zones, Live Hover Inspector & Legend[/b]: High-contrast zone borders with 45-degree hatching, real-time hover identification of any road/interchange/district under your cursor, and a toggleable in-panel legend.
+[*][b]Active-Map Smart Filtering[/b]: Shows plans matching your current map by default (with a one-click toggle to browse all local plans).
+[*][b]Unified User Workspace[/b]: All exported maps and plans live cleanly under [code]Documents\SkylinesMapPlanner\cs1\<mapId>\[/code] (customizable and cleanable from Mod Options).
+[/list]
+
+[hr][/hr]
+
+[h1]Hotkeys & Controls[/h1]
+[table]
+[tr][th]Shortcut / Control[/th][th]Action[/th][/tr]
+[tr][td][b]Bottom-right button Left / Right Click[/b][/td][td]Left-click toggles panel / Right-click instantly hides or shows overlay (draggable)[/td][/tr]
+[tr][td][b]Ctrl + Shift + M[/b][/td][td]Toggle Planner panel[/td][/tr]
+[tr][td][b]Ctrl + Shift + H[/b][/td][td]Toggle overlay visibility[/td][/tr]
+[tr][td][b]Ctrl + Shift + 0[/b][/td][td]Cycle elevation filter (All / Underground / Ground / Elevated)[/td][/tr]
+[tr][td][b]Ctrl + Shift + 1 - 5[/b][/td][td]Toggle individual layers (Highways, Roads, Transit, Zones, Landmarks)[/td][/tr]
+[tr][td][b]Ctrl + Shift + G[/b][/td][td]Toggle alignment reference grid[/td][/tr]
+[/table]
+
+[hr][/hr]
+
+[h1]Save Safety & Compatibility[/h1]
+[list]
+[*][b]100% Save-Safe[/b]: Read-only map export and visual overlay only. Safe to disable or unsubscribe at any time with zero save impact.
+[*][b]Zero Dependencies[/b]: Does not require Harmony or any third-party overlay mods. Compatible with TM:PE, Move It, 81 Tiles 2, and other popular mods.
+[/list]
+
+[hr][/hr]
+
+[h1]Links & Community[/h1]
+[list]
+[*]Web 3D Studio & Showcase: [url=https://skylines.lingxiaotian.com]https://skylines.lingxiaotian.com[/url]
+[*]Open-Source Repo (CS1 & CS2 Mods, CLI & AI Skills): [url=https://github.com/legeling/skylines-map-kit]https://github.com/legeling/skylines-map-kit[/url]
+[*]Bug Reports & Feature Requests: [url=https://github.com/legeling/skylines-map-kit/issues]GitHub Issues[/url]
+[/list]
