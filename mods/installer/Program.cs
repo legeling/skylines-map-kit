@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Windows.Forms;
 
 namespace SkylinesMapPlanner.Installer
 {
     /// <summary>
-    /// 天际线规划器 Mod 安装器入口：无参数双击启动图形界面；传入 --cs1 / --cs2 / --all / --uninstall 时支持静默执行。
+    /// 天际线规划器 Mod 管理器入口：
+    /// 无参数双击启动图形界面；支持 --cs1 / --cs2 / --all / --online / --check-update / --uninstall 静默执行。
     /// </summary>
     internal static class Program
     {
@@ -28,8 +30,11 @@ namespace SkylinesMapPlanner.Installer
             bool wantCs1 = false;
             bool wantCs2 = false;
             bool uninstall = false;
+            bool checkUpdateOnly = false;
+            bool preferOnline = false;
             string cs1DataDir = null;
             string cs2DataDir = null;
+            string statusOutPath = null;
 
             for (int i = 0; i < args.Length; i++)
             {
@@ -51,6 +56,14 @@ namespace SkylinesMapPlanner.Installer
                 {
                     uninstall = true;
                 }
+                else if (string.Equals(arg, "--check-update", StringComparison.OrdinalIgnoreCase))
+                {
+                    checkUpdateOnly = true;
+                }
+                else if (string.Equals(arg, "--online", StringComparison.OrdinalIgnoreCase))
+                {
+                    preferOnline = true;
+                }
                 else if (string.Equals(arg, "--cs1-data-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
                 {
                     i++;
@@ -61,6 +74,42 @@ namespace SkylinesMapPlanner.Installer
                     i++;
                     cs2DataDir = args[i];
                 }
+                else if (string.Equals(arg, "--out", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                {
+                    i++;
+                    statusOutPath = args[i];
+                }
+            }
+
+            if (checkUpdateOnly)
+            {
+                UpdateCheckResult check = ReleaseUpdater.CheckLatestRelease();
+                if (!check.Success || check.Release == null)
+                {
+                    WriteReport(statusOutPath, "ERROR=" + check.ErrorMessage);
+                    return 2;
+                }
+
+                string report = "LOCAL=" + ModInstallerCore.Version
+                    + "\nLATEST=" + check.Release.VersionText
+                    + "\nTAG=" + check.Release.TagName
+                    + "\nCS1_ZIP=" + check.Release.Cs1ZipUrl
+                    + "\nCS2_ZIP=" + check.Release.Cs2ZipUrl
+                    + "\nINSTALLER_EXE=" + check.Release.InstallerExeUrl;
+                WriteReport(statusOutPath, report);
+                return 0;
+            }
+
+            ReleaseInfo release = null;
+            if (preferOnline && !uninstall)
+            {
+                UpdateCheckResult check = ReleaseUpdater.CheckLatestRelease();
+                if (!check.Success || check.Release == null)
+                {
+                    WriteReport(statusOutPath, "ERROR=" + check.ErrorMessage);
+                    return 2;
+                }
+                release = check.Release;
             }
 
             var targets = new List<GameTarget>();
@@ -95,6 +144,7 @@ namespace SkylinesMapPlanner.Installer
                 }
             }
 
+            var lines = new List<string>();
             bool allOk = true;
             for (int i = 0; i < targets.Count; i++)
             {
@@ -112,20 +162,31 @@ namespace SkylinesMapPlanner.Installer
                 }
                 else
                 {
-                    res = ModInstallerCore.Install(target, customDir);
+                    res = ModInstallerCore.InstallOrUpdate(target, customDir, release, preferOnline);
                 }
 
+                lines.Add(target + ":" + res.Success + ":" + res.SourceLabel + ":" + res.InstalledVersion + ":" + res.Message);
                 if (!res.Success)
                 {
                     allOk = false;
                 }
             }
 
+            WriteReport(statusOutPath, string.Join("\n", lines.ToArray()));
             if (allOk)
             {
                 return 0;
             }
             return 1;
+        }
+
+        private static void WriteReport(string path, string content)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+            File.WriteAllText(path, content);
         }
     }
 }

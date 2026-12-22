@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://skylines.lingxiaotian.com">官网与图展广场</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">下载 Mod 一键安装器（Windows EXE）</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">下载 Mod 管理器（Windows EXE）</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">Release v1.0.0</a>
   &nbsp;·&nbsp;
@@ -81,13 +81,14 @@
 
 ## 一键安装天际线规划器 Mod（CS1 / CS2）
 
-### 方式一：Windows 图形一键安装器（推荐，227 KB 离线直装）
+### 方式一：Windows 轻量 Mod 管理器（推荐，单文件 EXE，支持检查更新与离线安装）
 
 直接下载 **[SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)** 并双击运行：
 
-- 内置已编译好的 CS1 与 CS2 游戏内 Mod，**全程离线、免装运行库**（Windows 10 / 11 自带 `.NET Framework 4.8` 直接运行）；
-- 自动检测本机已安装的一代与二代目录，勾选后点击「一键安装 / 更新选中 Mod」即可完成，也支持一键卸载与打开官网；
-- 命令行玩家还支持静默参数：`--cs1`、`--cs2`、`--all`、`--uninstall`。
+- 自动识别本机 CS1 / CS2 目录及已安装的 Mod 真实版本号，启动后静默检查 GitHub Releases 最新版本，发现新版可一键在线拉取更新；
+- 内置当前正式版 CS1 与 CS2 Mod，**断网也可离线安装**，基于 Windows 10 / 11 自带 `.NET Framework 4.8` 运行、免装运行库；
+- 内置一键卸载（保留规划文件）、直达 Mod 目录、直达规划工作目录与官网入口；
+- 命令行模式支持 `--check-update`、`--online`、`--cs1`、`--cs2`、`--all`、`--uninstall`。
 
 ### 方式二：一行命令自动安装（PowerShell / macOS / Linux）
 

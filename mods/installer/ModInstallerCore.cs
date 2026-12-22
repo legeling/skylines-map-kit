@@ -1,18 +1,19 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text;
 
 namespace SkylinesMapPlanner.Installer
 {
-    /// <summary>表示一款支持自动安装天际线规划器 Mod 的游戏代际。</summary>
+    /// <summary>表示一款支持自动管理天际线规划器 Mod 的游戏代际。</summary>
     internal enum GameTarget
     {
         Cs1,
         Cs2
     }
 
-    /// <summary>描述单款游戏的本地目录检测结果与当前安装状态。</summary>
+    /// <summary>描述单款游戏的本地目录检测结果、当前已装版本与路径。</summary>
     internal sealed class GameInstallStatus
     {
         public GameTarget Target;
@@ -22,21 +23,23 @@ namespace SkylinesMapPlanner.Installer
         public string DllPath;
         public bool GameDataDetected;
         public bool ModInstalled;
+        public string InstalledVersion;
     }
 
-    /// <summary>描述一次安装或卸载操作的执行结果。</summary>
+    /// <summary>描述一次安装、在线更新或卸载操作的执行结果。</summary>
     internal sealed class InstallActionResult
     {
         public GameTarget Target;
         public string DisplayName;
         public bool Success;
         public string TargetPath;
+        public string InstalledVersion;
+        public string SourceLabel;
         public string Message;
     }
 
     /// <summary>
-    /// 天际线规划器 Mod 离线安装核心逻辑：定位 CS1/CS2 本地 Mod 目录、原子写入内嵌 DLL 与清理卸载。
-    /// 不依赖任何外部网络，避免国内玩家安装时受 GitHub 网络波动影响。
+    /// 天际线规划器 Mod 管理核心：检测游戏与已装版本、支持离线内置安装与线上最新包更新、安全卸载。
     /// </summary>
     internal static class ModInstallerCore
     {
@@ -52,7 +55,7 @@ namespace SkylinesMapPlanner.Installer
         private const string TempSuffix = ".tmp";
         private const string BackupSuffix = ".bak";
 
-        /// <summary>检测指定游戏的本地用户目录与天际线规划器 Mod 安装状态。</summary>
+        /// <summary>检测指定游戏的本地用户目录、Mod 安装状态以及已安装 DLL 的真实版本号。</summary>
         internal static GameInstallStatus Inspect(GameTarget target, string customUserDataDir)
         {
             string userDataDir = ResolveUserDataDir(target, customUserDataDir);
@@ -67,6 +70,7 @@ namespace SkylinesMapPlanner.Installer
             status.DllPath = dllPath;
             status.GameDataDetected = Directory.Exists(userDataDir);
             status.ModInstalled = File.Exists(dllPath);
+            status.InstalledVersion = ReadInstalledVersion(dllPath);
             return status;
         }
 
@@ -79,6 +83,13 @@ namespace SkylinesMapPlanner.Installer
             }
 
             return "《都市：天际线 II》（CS2）";
+        }
+
+        /// <summary>返回统一的玩家地图与规划工作目录（文档\SkylinesMapPlanner）。</summary>
+        internal static string ResolveWorkspaceRoot()
+        {
+            string docs = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            return Path.Combine(docs, ModFolderName);
         }
 
         /// <summary>返回指定游戏代际的默认用户数据目录（支持测试时通过参数覆盖）。</summary>
@@ -114,8 +125,15 @@ namespace SkylinesMapPlanner.Installer
             return Path.Combine(cs2Mods, ModFolderName);
         }
 
-        /// <summary>将内嵌的天际线规划器 Mod DLL 以临时文件原子替换的方式安装到指定游戏目录。</summary>
-        internal static InstallActionResult Install(GameTarget target, string customUserDataDir)
+        /// <summary>
+        /// 安装或更新指定游戏的 Mod。
+        /// 当线上检测到比内置版更新的 Release 且提供有效下载地址时优先拉取线上最新版；否则使用离线内置版。
+        /// </summary>
+        internal static InstallActionResult InstallOrUpdate(
+            GameTarget target,
+            string customUserDataDir,
+            ReleaseInfo latestRelease,
+            bool preferOnline)
         {
             GameInstallStatus status = Inspect(target, customUserDataDir);
             var result = new InstallActionResult();
@@ -125,17 +143,48 @@ namespace SkylinesMapPlanner.Installer
 
             try
             {
-                byte[] payload = ReadEmbeddedPayload(target);
-                Directory.CreateDirectory(status.ModDir);
+                byte[] payload = null;
+                string versionText = Version;
+                string sourceLabel = "离线内置版";
 
+                string onlineZipUrl = ResolveOnlineZipUrl(target, latestRelease);
+                bool shouldDownloadOnline = false;
+                if (!string.IsNullOrEmpty(onlineZipUrl) && latestRelease != null)
+                {
+                    if (preferOnline || ReleaseUpdater.CompareVersions(latestRelease.VersionText, Version) > 0)
+                    {
+                        shouldDownloadOnline = true;
+                    }
+                }
+
+                if (shouldDownloadOnline)
+                {
+                    payload = ReleaseUpdater.DownloadModDllFromZip(onlineZipUrl);
+                    versionText = latestRelease.VersionText;
+                    sourceLabel = "线上最新版";
+                }
+                else
+                {
+                    payload = ReadEmbeddedPayload(target);
+                }
+
+                Directory.CreateDirectory(status.ModDir);
                 WriteFileAtomically(status.DllPath, payload);
 
                 string readmePath = Path.Combine(status.ModDir, ModReadmeName);
-                byte[] readmeBytes = Encoding.UTF8.GetBytes(BuildReadme(target));
+                byte[] readmeBytes = Encoding.UTF8.GetBytes(BuildReadme(target, versionText));
                 WriteFileAtomically(readmePath, readmeBytes);
 
+                string verifiedVersion = ReadInstalledVersion(status.DllPath);
+                if (string.IsNullOrEmpty(verifiedVersion))
+                {
+                    verifiedVersion = versionText;
+                }
+
                 result.Success = true;
-                result.Message = "安装成功：" + status.DllPath;
+                result.InstalledVersion = verifiedVersion;
+                result.SourceLabel = sourceLabel;
+                result.Message = "已通过" + sourceLabel + "安装 v" + verifiedVersion + "：" + status.DllPath;
                 return result;
             }
             catch (IOException ex)
@@ -195,6 +244,44 @@ namespace SkylinesMapPlanner.Installer
             }
         }
 
+        /// <summary>从磁盘上的 SkylinesMapPlanner.dll 读取真实文件版本号，未安装或无法读取时返回空串。</summary>
+        internal static string ReadInstalledVersion(string dllPath)
+        {
+            if (string.IsNullOrEmpty(dllPath) || !File.Exists(dllPath))
+            {
+                return "";
+            }
+
+            try
+            {
+                FileVersionInfo info = FileVersionInfo.GetVersionInfo(dllPath);
+                string raw = info.ProductVersion;
+                if (string.IsNullOrEmpty(raw))
+                {
+                    raw = info.FileVersion;
+                }
+                return ReleaseUpdater.NormalizeVersionText(raw);
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private static string ResolveOnlineZipUrl(GameTarget target, ReleaseInfo release)
+        {
+            if (release == null)
+            {
+                return "";
+            }
+
+            if (target == GameTarget.Cs1)
+            {
+                return release.Cs1ZipUrl;
+            }
+            return release.Cs2ZipUrl;
+        }
+
         /// <summary>从当前可执行文件内嵌资源读取对应代际的已编译 Mod DLL。</summary>
         private static byte[] ReadEmbeddedPayload(GameTarget target)
         {
@@ -241,10 +328,10 @@ namespace SkylinesMapPlanner.Installer
         }
 
         /// <summary>生成随 Mod 一同释放的中文使用提示文本。</summary>
-        private static string BuildReadme(GameTarget target)
+        private static string BuildReadme(GameTarget target, string versionText)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("天际线规划器 (Skylines Map Planner) — 游戏内 Mod v" + Version);
+            sb.AppendLine("天际线规划器 (Skylines Map Planner) — 游戏内 Mod v" + versionText);
             sb.AppendLine("官网与图展广场：" + WebsiteUrl);
             sb.AppendLine("开源仓库：" + RepoUrl);
             sb.AppendLine();

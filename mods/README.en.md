@@ -14,7 +14,7 @@ This directory contains the native in-game mods, shared C# core library, unit te
 
 ## Quick Install (Before Workshop / Paradox Mods Approval)
 
-- **Windows Offline GUI Installer (Recommended, 227 KB)**: Download [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe) and double-click to auto-detect and install CS1 / CS2 mods (source in `mods/installer/`).
+- **Windows Lightweight Mod Manager (Recommended, Single EXE)**: Download [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe) to auto-detect CS1/CS2 and installed versions, check GitHub Releases for updates, update online or install offline, and uninstall cleanly (source in `mods/installer/`).
 - **Windows PowerShell One-Liner**:
   ```powershell
   irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex
@@ -26,7 +26,7 @@ This directory contains the native in-game mods, shared C# core library, unit te
 
 ## Directory Layout
 
-- `mods/installer/` — Standalone offline Windows WinForms + CLI installer (`net472`), embedding both compiled CS1 and CS2 DLLs.
+- `mods/installer/` — Standalone Windows WinForms + CLI Mod Manager (`net472`) with GitHub Releases update checking, online ZIP updates, embedded offline fallback DLLs, installed version detection, and safe uninstall.
 - `mods/SkylinesMapPlanner.Core/` — Shared pure C# 7.3 core library with zero third-party NuGet dependencies (compatible with `net35`/Mono 2.0 and `net472`): JSON parser, pure C# 16-bit PNG encoder, `project.json` exporter, 1:1 coordinate & curve math, elevation geometry, hover inspector, online gallery client, and storage manager.
 - `mods/SkylinesMapPlanner.Core.Tests/` — 120 xUnit tests covering 16-bit PNG encoding, water masks, map export deduplication, elevation filtering, hover inspection, active-map matching, and storage safety.
 - `mods/cs1-companion/` — CS1 in-game mod (bottom-right draggable launcher button, pure native Colossal UI panel, live hover element inspector & legend, real map exporter, Options page; distributed via Steam Workshop AppID `255710` & GitHub Releases).

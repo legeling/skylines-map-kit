@@ -14,11 +14,14 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="all" />
+    <Compile Include="..\SkylinesMapPlanner.Core\MiniJson.cs" Link="Core\MiniJson.cs" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.Net.Http" />
     <EmbeddedResource Include="$(CS1_DLL)" LogicalName="SkylinesMapPlanner.Installer.Payloads.cs1.SkylinesMapPlanner.dll" Condition="Exists('$(CS1_DLL)')" />
     <EmbeddedResource Include="$(CS2_DLL)" LogicalName="SkylinesMapPlanner.Installer.Payloads.cs2.SkylinesMapPlanner.dll" Condition="Exists('$(CS2_DLL)')" />
   </ItemGroup>
   <Target Name="CheckPayloads" BeforeTargets="PrepareResources">
-    <Error Condition="!Exists('$(CS1_DLL)')" Text="Missing CS1 payload DLL at $(CS1_DLL). Build CS1 companion first or pass -p:CS1_DLL=..." />
-    <Error Condition="!Exists('$(CS2_DLL)')" Text="Missing CS2 payload DLL at $(CS2_DLL). Build CS2 companion first or pass -p:CS2_DLL=..." />
+    <Error Condition="!Exists('$(CS1_DLL)')" Text="Missing CS1 payload DLL at $(CS1_DLL). Build CS1 mod first or pass -p:CS1_DLL=..." />
+    <Error Condition="!Exists('$(CS2_DLL)')" Text="Missing CS2 payload DLL at $(CS2_DLL). Build CS2 mod first or pass -p:CS2_DLL=..." />
   </Target>
 </Project>

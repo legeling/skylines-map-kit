@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://skylines.lingxiaotian.com">Web Studio & Showcase</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">Mod Installer (Windows EXE)</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">Mod Manager (Windows EXE)</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">Release v1.0.0</a>
   &nbsp;·&nbsp;
@@ -83,12 +83,13 @@ All geometry, road widths, interchange radii, fixed asset footprints, and in-gam
 
 Install the native CS1 and CS2 mods right away without waiting for Steam Workshop or Paradox Mods approval:
 
-### Option 1: Windows GUI Installer (Recommended, 227 KB Offline EXE)
+### Option 1: Windows Lightweight Mod Manager (Recommended, Single EXE with Update Check)
 
 Download **[SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)** and double-click to run:
 
-- Embeds both precompiled CS1 & CS2 mod DLLs (**100% offline**, zero extra runtime on Windows 10/11);
-- Auto-detects installed CS1 / CS2 user directories, supports one-click install/update/uninstall, plus silent CLI flags (`--cs1`, `--cs2`, `--all`, `--uninstall`).
+- Auto-detects installed CS1 / CS2 folders and reads the real installed DLL version, checks GitHub Releases for newer versions automatically, and downloads/updates online in one click;
+- Embeds precompiled CS1 & CS2 DLLs for offline fallback with zero extra runtime required on Windows 10/11;
+- Includes one-click uninstall (preserving your map plans), direct Mod/workspace folder shortcuts, and CLI flags (`--check-update`, `--online`, `--cs1`, `--cs2`, `--all`, `--uninstall`).
 
 ### Option 2: One-Line Shell Install
 
