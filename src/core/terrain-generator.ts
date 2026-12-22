@@ -114,16 +114,18 @@ export function paintTerrain(
   const water = waterFor(terrainKind);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const { points, width = INK.minimumWidth } of water.lines) {
-    trace(points);
-    for (const [w, color] of [
-      [width + INK.bank, '#d2e4e8'],
-      [width + INK.rim, '#eef7fc'],
-      [width, '#94cde9'],
-      [Math.max(2, width - INK.inset), '#7cbde0'],
-    ] as const) {
-      ctx.lineWidth = w * s;
-      ctx.strokeStyle = color;
+  // 先统一绘制全部河道的外岸与浅岸线，再统一叠加水面与深水主槽，确保河道汇合口自然融为一体。
+  const riverPasses = [
+    [INK.bank, '#d2e4e8'],
+    [INK.rim, '#eef7fc'],
+    [0, '#94cde9'],
+    [-INK.inset, '#7cbde0'],
+  ] as const;
+  for (const [delta, color] of riverPasses) {
+    ctx.strokeStyle = color;
+    for (const { points, width = INK.minimumWidth } of water.lines) {
+      trace(points);
+      ctx.lineWidth = Math.max(2, width + delta) * s;
       ctx.stroke();
     }
   }

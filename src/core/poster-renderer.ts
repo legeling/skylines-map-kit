@@ -38,7 +38,8 @@ import { SAMPLE_PRESET_META } from './preset-index';
 import type { SampleKind } from './surfaces';
 
 export const posterSheetSchema = z.enum(['masterplan', 'traffic', 'industry', 'civic']);
-type Sheet = z.infer<typeof posterSheetSchema>;
+export type PosterSheet = z.infer<typeof posterSheetSchema>;
+type Sheet = PosterSheet;
 type Context = CanvasRenderingContext2D;
 type Icon = LandmarkKind;
 interface Options {

@@ -1,6 +1,6 @@
 # CS2 地图尺度、用地核算与设施组团
 
-从[主工作流](../SKILL.md)确定本局边界后，用同一坐标系核对分区、线路和设施。下文按完整规划契约说明，工程写入范围以 `planning_spec` 为准。
+从[主工作流](../SKILL.md)确定本局边界后，用同一坐标系核对分区、线路和设施。下文按完整规划契约说明，工程写入范围以 `smp schema` 为准。
 
 ## 尺度与开局边界
 
@@ -20,7 +20,7 @@
 **城市建设用地 65%–75%，公园生态 20%–30%。** 在玩家指定范围内，先剔除水面、陡坡等不可建部分，再以剩余可建平地为同一分母。两项按互斥面积计，合计不得超过 100%。例如 10 km² 可建平地安排 7 km² 建设、2.5 km² 公园生态，余下 0.5 km² 标出用途和启用期。核查每块大面积留白，优先补邻近中心所缺的住房、就业、商业或服务。
 
 - 生态布局先保陡坡山岭，再在平地串联中央市民公园、滨水绿带和污染隔离带。分母外的山林不能充抵平地生态面积。严禁把大片优质平地一律涂绿或长期闲置。
-- `audit_plan` 的 `metrics.coverage` 以全图可建平地和缓坡栅格为基础。`developedCoveragePct` 计非绿地分区，`greenCoveragePct` 计 `park` 与 `forestry`，`buildableCoveragePct` 是二者合计。核对 `uncoveredBuildable` 的位置和面积。总覆盖率达到 85% 仍须分别核算两项比例。
+- `smp audit-plan` 的 `metrics.coverage` 以全图可建平地和缓坡栅格为基础。`developedCoveragePct` 计非绿地分区，`greenCoveragePct` 计 `park` 与 `forestry`，`buildableCoveragePct` 是二者合计。核对 `uncoveredBuildable` 的位置和面积。总覆盖率达到 85% 仍须分别核算两项比例。
 - 局部范围要裁到玩家地块重新计量。林业生产区与保育地、农业生产与城镇建设须分列，按实际用途复算，避免直接把工具分类当成规划达标证明。缺高程、水域或边界时列为待核，区分设计目标和实测结果。
 
 ## ZoneFeature · 从商业层级推算职住需求
@@ -50,8 +50,8 @@
 - 读取 `wind.downwind` 并对照局部风场。重工、矿油加工、燃煤燃油发电放在居住和校园的下风向边缘。沿风吹去的方向逐段检查下一座住区、商住楼和学校，隔离绿带不能抵消空气污染。风场未知时保留待核选址。
 - 站前布 `residential_high` 和 `mixed_use`，后者可按底商、楼上住宅同时核算人口与岗位。向外过渡至 `residential_medium` 排屋或公寓、`residential_low` 花园住区。主商圈和高密片区预留停车，外围换乘减少寻位绕行。
 - 普通城市道路附带水管与低压电网，核查跨高速、断路处的连通和高压外接。上游取水、下游排污，地下水井避开地面污染，污水不得进入 `fish` 渔场上游。流向或水深未知时留待复测。
-- 叠加 `navigation` 航道，核实港池水深、船舶进出和跨航道桥净空。有 Bridges & Ports 时再依资产评估开合桥和港池改造，避免开桥车队回堵互通。
-- 按 `oil`、`ore`、`fertile`、`fish` 分层告知资源。选择开采才将 `oil`、`ore` 或 `agriculture` 对准相应热区。`forestry` 另查林地，渔业数据用于水域保护和产业选址，不自造渔业分区。
+- 叠加 `navigation` 航道，核实港池水深、船舶进出和跨航道桥净空。`smp audit-plan` 会自动检查 `port_navigation`（港口是否贴近航道）与 `navigation_clearance`（跨航道道路须设为 `elevated` 高架桥或 `tunnel` 隧道）。启用 **Bridges & Ports** 时再评估深水港、开合桥（避免开桥车队回堵互通）与海洋渔业产业。
+- 按 `oil`、`ore`、`fertile`、`fish` 分层告知资源。选择开采才将 `oil`、`ore` 或 `agriculture` 对准对应热区；`forestry` 另查林地；启用渔业时结合 `smp render-review --resource fish` 定位近海渔场热区，在岸线预留独立渔港/码头与冷链出货通道，严禁将污水排入渔场上游。
 
 ## LandmarkFeature · 25 类设施及交通站场
 

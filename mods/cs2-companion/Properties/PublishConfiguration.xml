@@ -1,0 +1,22 @@
+<Publish>
+  <ModId Value="" />
+  <DisplayName Value="城市规划图 (Skylines Map Planner)" />
+  <ShortDescription Value="在地形上按真实尺寸显示道路、分区与轨交规划图，支持快捷键一键显隐和分图层切换。" />
+  <LongDescription>
+按 1:1 真实路幅和地格大小，在地面上对照规划施工。
+- 一键导出地形、水域和交通网络，复制 AI 提示词。同一张地图重复导出时只更新内容有变化的工程。
+- 主动搜索时向官网发送城市名和游戏版本，选中在线规划即可下载并贴地显示。
+- 从本机保存的规划中直接选择，或扫描下载文件夹导入 *.smp.json。
+- 支持一键「全部显示 / 只看高速 / 道路+分区 / 只看公交」，也可在游戏画面里直接按 Ctrl+Shift+M 显隐规划图、Ctrl+Shift+1~5 和 Ctrl+Shift+G 秒切单个图层。
+- 不修改存档数据，随时可以关闭或卸载。
+
+Export a map and copy the prompt for a local AI assistant. Search the gallery by city name and game version, or import local *.smp.json files. Display true 1:1 city blueprints directly on terrain with one-key visibility (Ctrl+Shift+M) and instant per-layer shortcuts (Ctrl+Shift+1~5 / G).
+  </LongDescription>
+  <!-- 发布前替换为游戏内实拍的封面和施工图截图。 -->
+  <Thumbnail Value="Properties/Thumbnail.png" />
+  <Screenshot Value="Properties/Screenshots/Overlay.png" />
+  <Tag Value="Code Mod" />
+  <ModVersion Value="1.0.0" />
+  <GameVersion Value="1.*" />
+  <ChangeLog>首次发布 · Initial release</ChangeLog>
+</Publish>

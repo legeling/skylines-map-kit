@@ -1,8 +1,25 @@
 import { atUV, clamp, extrema, isWet, toMetres, type Relief } from './grid';
 
 type RGB = [number, number, number];
-type Ramp = Array<[number, RGB]>;
-const earth: Ramp = [
+type Ramp = ReadonlyArray<[number, RGB]>;
+const CARTO = Object.freeze({
+  levels: 1024,
+  channels: 4,
+  opaque: 255,
+  neutral: 218,
+  shoreGlow: 45,
+  landGrain: 8,
+  waterGrain: 4,
+  lakeIndex: 300,
+  muted: 0.44,
+  intervals: [
+    [550, 50],
+    [180, 25],
+    [60, 10],
+    [0, 5],
+  ] as const,
+});
+const earth = Object.freeze<Ramp>([
   [0, [246, 238, 205]],
   [0.023, [226, 235, 206]],
   [0.075, [198, 223, 189]],
@@ -12,20 +29,27 @@ const earth: Ramp = [
   [0.71, [98, 149, 135]],
   [0.87, [165, 180, 152]],
   [1, [226, 215, 185]],
-];
-const sea: Ramp = [
+]);
+const sea = Object.freeze<Ramp>([
   [0, [193, 235, 222]],
   [0.12, [142, 222, 216]],
   [0.33, [94, 206, 210]],
   [0.55, [73, 186, 205]],
   [0.82, [57, 165, 195]],
   [1, [49, 153, 192]],
-];
+]);
+
+/**
+ * 将色带控制点预插值为等距查找表。
+ * @throws 无。
+ */
 function table(ramp: Ramp): RGB[] {
-  return Array.from({ length: 1025 }, (_, i) => {
-    const p = i / 1024;
+  return Array.from({ length: CARTO.levels + 1 }, (_, i) => {
+    const p = i / CARTO.levels;
     let index = 1;
-    while (index < ramp.length - 1 && p > ramp[index]![0]) index++;
+    while (index < ramp.length - 1 && p > ramp[index]![0]) {
+      index++;
+    }
     const [x, c] = ramp[index - 1]!,
       [y, d] = ramp[index]!;
     return c.map((v, k) => v + ((d[k]! - v) * (p - x)) / (y - x)) as RGB;
@@ -36,7 +60,7 @@ const terrain = table(earth),
 export interface ShadeOptions {
   side: number;
   spanM: number;
-  palette?: 'carto' | 'satellite';
+  palette?: 'carto' | 'satellite' | 'architectural';
   contours?: boolean;
   muted?: boolean;
   reliefMax?: number;
@@ -46,36 +70,43 @@ export interface ShadeOptions {
  * @throws 分辨率超出可用内存时抛出分配错误。
  */
 export function shade(grid: Relief, opts: ShadeOptions): Uint8ClampedArray<ArrayBuffer> {
+  if (opts.palette === 'architectural') {
+    return architectural(grid, opts);
+  }
   if (opts.palette === 'satellite') {
     return satellite(grid, opts);
   }
   const n = opts.side;
-  const rgba = new Uint8ClampedArray(n * n * 4),
+  const rgba = new Uint8ClampedArray(n * n * CARTO.channels),
     samples = new Float32Array(n * n);
   const { min, max } = extrema(grid);
   const base = grid.waterM ?? toMetres(grid, min) - 0.1;
   const relief = Math.max(1, (opts.reliefMax ?? toMetres(grid, max)) - base);
   const depth = Math.max(1, base - toMetres(grid, min));
   const mpp = opts.spanM / n;
-  const step = relief > 550 ? 50 : relief > 180 ? 25 : relief > 60 ? 10 : 5;
-  for (let y = 0; y < n; y++)
+  const step = CARTO.intervals.find(([threshold]) => relief > threshold)![1];
+  for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
       samples[y * n + x] = toMetres(grid, atUV(grid, (x + 0.5) / n, (y + 0.5) / n)) - base;
     }
+  }
   const high = new Float32Array(n * 2 + 1);
   high.fill(-1e6);
   let seed = 149;
-  const contrast = opts.muted ? 0.44 : 1;
-  for (let y = 0; y < n; y++)
+  let contrast = 1;
+  if (opts.muted) {
+    contrast = CARTO.muted;
+  }
+  for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
       const i = y * n + x,
-        j = 4 * i,
+        j = CARTO.channels * i,
         v = samples[i]!,
         water = v <= 0 || (!!grid.waterMask && isWet(grid, (x + 0.5) / n, (y + 0.5) / n, v + base));
-      const left = samples[i - (x > 0 ? 1 : 0)]!,
-        right = samples[i + (x + 1 < n ? 1 : 0)]!,
-        up = y ? samples[i - n]! : v,
-        down = y + 1 < n ? samples[i + n]! : v;
+      const left = samples[i - Math.min(1, x)]!,
+        right = samples[i + Math.min(1, n - 1 - x)]!,
+        up = samples[i - n] ?? v,
+        down = samples[i + n] ?? v;
       const dx = (right - left) / (2 * mpp),
         dy = (down - up) / (2 * mpp);
       const gradient = Math.hypot(dx, dy);
@@ -86,27 +117,38 @@ export function shade(grid: Relief, opts: ShadeOptions): Uint8ClampedArray<Array
       const h = Math.max(high[horizon]! - mpp * 0.51, v);
       high[horizon] = h;
       const ambient = clamp((h - v) / 55);
-      const tone = water
-        ? lake[grid.waterM === undefined ? 300 : Math.round(1024 * clamp(-v / depth))]!
-        : terrain[Math.round(1024 * clamp(v / relief))]!;
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const paper = ((seed >>> 24) / 255 - 0.5) * (water ? 4 : 8);
-      const shore = Math.min(left, right, up, down) <= 0 && Math.max(left, right, up, down) > 0;
-      const dist = Math.abs(v - step * Math.round(v / step));
-      const iso =
-        opts.contours !== false && v > step * 0.5
-          ? Math.max(0, 1 - dist / (0.1 + mpp * gradient * 0.78))
-          : 0;
-      const shade = water
-        ? Math.max(-9, Math.min(10, (light - 0.63) * 19)) + 0.9 * Math.sin(x * 0.43 + y * 0.19)
-        : (light - 0.63) * 93 - ambient * 29 - iso * 28;
-      const glow = shore ? 45 : 0;
-      for (let channel = 0; channel < 3; channel++) {
-        const color = tone[channel]! + shade + glow + paper;
-        rgba[j + channel] = 218 + (color - 218) * contrast;
+      let tone: RGB;
+      let grain: number = CARTO.landGrain;
+      let shade: number;
+      if (water) {
+        let index: number = CARTO.lakeIndex;
+        if (grid.waterM !== undefined) {
+          index = Math.round(CARTO.levels * clamp(-v / depth));
+        }
+        tone = lake[index]!;
+        grain = CARTO.waterGrain;
+        shade =
+          Math.max(-9, Math.min(10, (light - 0.63) * 19)) + 0.9 * Math.sin(x * 0.43 + y * 0.19);
+      } else {
+        tone = terrain[Math.round(CARTO.levels * clamp(v / relief))]!;
+        let iso = 0;
+        if (opts.contours !== false && v > step * 0.5) {
+          const dist = Math.abs(v - step * Math.round(v / step));
+          iso = Math.max(0, 1 - dist / (0.1 + mpp * gradient * 0.78));
+        }
+        shade = (light - 0.63) * 93 - ambient * 29 - iso * 28;
       }
-      rgba[j + 3] = 255;
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const paper = ((seed >>> 24) / CARTO.opaque - 0.5) * grain;
+      const shore = Math.min(left, right, up, down) <= 0 && Math.max(left, right, up, down) > 0;
+      const glow = Number(shore) * CARTO.shoreGlow;
+      for (let channel = 0; channel < tone.length; channel++) {
+        const color = tone[channel]! + shade + glow + paper;
+        rgba[j + channel] = CARTO.neutral + (color - CARTO.neutral) * contrast;
+      }
+      rgba[j + 3] = CARTO.opaque;
     }
+  }
   return rgba;
 }
 
@@ -224,18 +266,24 @@ function coastalDistance(d: Float32Array, n: number): void {
 }
 
 /**
- * 根据实际图幅和高差计算坡面法线、投影与水深。实测掩膜优先于单一水位，
+ * 共用像素中心采样和岸距场。实测掩膜优先于单一水位，
  * 避免湖面与海面不等高时把洼地误涂为海水。
  * @throws 缓冲分配失败时抛出错误。
  */
-function satellite(grid: Relief, opts: ShadeOptions): Uint8ClampedArray<ArrayBuffer> {
+function sampleRelief(
+  grid: Relief,
+  opts: ShadeOptions,
+): {
+  range: number;
+  depth: number;
+  heights: Float32Array;
+  shore: Float32Array;
+} {
   const n = opts.side;
   const { min, max } = extrema(grid);
   const base = grid.waterM ?? toMetres(grid, min);
   const range = Math.max(1, (opts.reliefMax ?? toMetres(grid, max)) - base);
   const depth = Math.max(1, base - toMetres(grid, min));
-  const step = range / SAT.contourCount;
-  const mpp = opts.spanM / n;
   const heights = new Float32Array(n * n);
   const shore = new Float32Array(n * n);
   const mask = grid.waterMask;
@@ -256,6 +304,23 @@ function satellite(grid: Relief, opts: ShadeOptions): Uint8ClampedArray<ArrayBuf
     }
   }
   coastalDistance(shore, n);
+  return {
+    range,
+    depth,
+    heights,
+    shore,
+  };
+}
+
+/**
+ * 根据实际图幅和高差计算卫星色带的坡面法线、投影与水深。
+ * @throws 缓冲分配失败时抛出错误。
+ */
+function satellite(grid: Relief, opts: ShadeOptions): Uint8ClampedArray<ArrayBuffer> {
+  const n = opts.side;
+  const { range, depth, heights, shore } = sampleRelief(grid, opts);
+  const step = range / SAT.contourCount;
+  const mpp = opts.spanM / n;
   const high = new Float32Array(n * 2);
   high.fill(-Infinity);
   const rgba = new Uint8ClampedArray(n * n * SAT.channels);
@@ -320,6 +385,125 @@ function satellite(grid: Relief, opts: ShadeOptions): Uint8ClampedArray<ArrayBuf
       rgba[j + 1] = color[1] + value;
       rgba[j + 2] = color[2] + value;
       rgba[j + 3] = SAT.opaque;
+    }
+  }
+  return rgba;
+}
+
+const ARCH = Object.freeze({
+  land: table([
+    [0, [250, 251, 253]],
+    [0.45, [238, 242, 247]],
+    [1, [227, 233, 241]],
+  ]),
+  water: table([
+    [0, [223, 237, 250]],
+    [1, [169, 201, 233]],
+  ]),
+  shore: [120, 157, 196] as RGB,
+  shadow: [212, 223, 236] as RGB,
+  ink: [184, 199, 217] as RGB,
+  shorePixels: 1,
+  shallows: 0.045,
+  depthWeight: 0.35,
+  horizonFall: 0.42,
+  occlusionM: 48,
+  ambientWeight: 0.55,
+  exaggeration: 2.8,
+  slopeWeight: 0.32,
+  diagonal: 0.5,
+  light: Math.SQRT1_2,
+  contourCount: 40,
+  minimumIntervalM: 5,
+  majorEvery: 5,
+  majorOpacity: 0.83,
+  minorOpacity: 0.42,
+  majorRadius: 1.15,
+  minorRadius: 0.9,
+  minimumSpacing: 2,
+  fadeSpacing: 2,
+  minimumRiseM: 0.08,
+  channels: 4,
+  opaque: 255,
+});
+
+/**
+ * 将高差换算为屏幕像素距离。坡陡时先淡出次线，主线仍按自己的间距抗锯齿。
+ * @throws 无。
+ */
+function contourInk(height: number, rise: number, step: number, major: boolean): number {
+  if (rise <= 0) {
+    return 0;
+  }
+  let radius: number = ARCH.minorRadius;
+  let opacity: number = ARCH.minorOpacity;
+  if (major) {
+    step *= ARCH.majorEvery;
+    radius = ARCH.majorRadius;
+    opacity = ARCH.majorOpacity;
+  }
+  const spacing = clamp((step / rise - ARCH.minimumSpacing) / ARCH.fadeSpacing);
+  const distance = Math.abs(height - Math.round(height / step) * step) / rise;
+  const coverage = clamp(1 - distance / radius);
+  const smooth = coverage * coverage * (3 - 2 * coverage);
+  return opacity * spacing * smooth * clamp(rise / ARCH.minimumRiseM);
+}
+
+/**
+ * 建筑制图底图只混合白色与灰蓝色，按西北方向扫描地平线，平地不添加任何纹理。
+ * @throws 显示缓冲分配失败时抛出错误。
+ */
+function architectural(grid: Relief, opts: ShadeOptions): Uint8ClampedArray<ArrayBuffer> {
+  const n = opts.side;
+  const { range, depth, heights, shore } = sampleRelief(grid, opts);
+  const rgba = new Uint8ClampedArray(n * n * ARCH.channels);
+  const high = new Float32Array(n * 2).fill(-Infinity);
+  const mpp = opts.spanM / n;
+  const step = ARCH.minimumIntervalM * Math.ceil(range / ARCH.contourCount / ARCH.minimumIntervalM);
+
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const i = y * n + x;
+      const j = i * ARCH.channels;
+      const h = heights[i]!;
+      const horizon = x - y + n;
+      const peak = Math.max(h, high[horizon]! - mpp * ARCH.horizonFall);
+      high[horizon] = peak;
+      rgba[j + 3] = ARCH.opaque;
+
+      if (shore[i]) {
+        const edge = shore[i]! - ARCH.shorePixels;
+        if (edge <= 0) {
+          rgba.set(ARCH.shore, j);
+          continue;
+        }
+        let t = clamp(edge / (n * ARCH.shallows));
+        if (grid.waterM !== undefined) {
+          t *= 1 - ARCH.depthWeight * (1 - clamp(-h / depth));
+        }
+        rgba.set(ARCH.water[Math.round(t * (ARCH.water.length - 1))]!, j);
+        continue;
+      }
+
+      const dx = (heights[i + Math.min(1, n - 1 - x)]! - heights[i - Math.min(1, x)]!) / 2;
+      const dy = (heights[i + Math.min(1, n - 1 - y) * n]! - heights[i - Math.min(1, y) * n]!) / 2;
+      const rise = Math.sqrt(dx * dx + dy * dy);
+      const slope = (rise * ARCH.exaggeration) / mpp;
+      const light =
+        (ARCH.light + (ARCH.diagonal * (dx + dy) * ARCH.exaggeration) / mpp) /
+        Math.sqrt(1 + slope * slope);
+      const ambient = clamp((peak - h) / ARCH.occlusionM);
+      const shadow = clamp(ARCH.light - light + ambient * ARCH.ambientWeight);
+      const tone = clamp(h / range + clamp(slope) * ARCH.slopeWeight);
+      const color = ARCH.land[Math.round(tone * (ARCH.land.length - 1))]!;
+      let ink = 0;
+      if (opts.contours !== false) {
+        ink = Math.max(contourInk(h, rise, step, true), contourInk(h, rise, step, false));
+      }
+      for (let k = 0; k < color.length; k++) {
+        const shaded = color[k]! + (ARCH.shadow[k]! - color[k]!) * shadow;
+        rgba[j + k] = shaded + (ARCH.ink[k]! - shaded) * ink;
+      }
     }
   }
   return rgba;

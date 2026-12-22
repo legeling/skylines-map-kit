@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net35</TargetFramework>
+    <Version>1.0.0</Version>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>SkylinesMapPlanner</AssemblyName>
+    <RootNamespace>SkylinesMapPlanner.CS1</RootNamespace>
+    <SteamGame>steamapps\common\Cities_Skylines</SteamGame>
+    <CS1_DIR Condition="'$(CS1_DIR)' == '' and Exists('$(MSBuildProgramFiles32)\Steam\$(SteamGame)\Cities_Data')">$(MSBuildProgramFiles32)\Steam\$(SteamGame)</CS1_DIR>
+    <CS1_DIR Condition="'$(CS1_DIR)' == '' and Exists('$(ProgramFiles)\Steam\$(SteamGame)\Cities_Data')">$(ProgramFiles)\Steam\$(SteamGame)</CS1_DIR>
+    <CS1_DIR Condition="'$(CS1_DIR)' == '' and Exists('D:\SteamLibrary\$(SteamGame)\Cities_Data')">D:\SteamLibrary\$(SteamGame)</CS1_DIR>
+    <CS1_DIR Condition="'$(CS1_DIR)' == '' and Exists('E:\SteamLibrary\$(SteamGame)\Cities_Data')">E:\SteamLibrary\$(SteamGame)</CS1_DIR>
+    <CS1_DIR Condition="'$(CS1_DIR)' == '' and Exists('F:\SteamLibrary\$(SteamGame)\Cities_Data')">F:\SteamLibrary\$(SteamGame)</CS1_DIR>
+    <CS1_DIR Condition="'$(CS1_DIR)' == '' and Exists('G:\SteamLibrary\$(SteamGame)\Cities_Data')">G:\SteamLibrary\$(SteamGame)</CS1_DIR>
+    <Managed>$(CS1_DIR)\Cities_Data\Managed</Managed>
+    <ModsDir>$(LOCALAPPDATA)\Colossal Order\Cities_Skylines\Addons\Mods</ModsDir>
+    <InstallDir>$(ModsDir)\$(AssemblyName)</InstallDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net35" Version="1.0.3" PrivateAssets="all" />
+    <Compile Include="..\SkylinesMapPlanner.Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+    <Reference Include="Assembly-CSharp;ICities;ColossalManaged;UnityEngine">
+      <HintPath>$(Managed)\%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckGame" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(CS1_DIR)' == '' or !Exists('$(Managed)\ICities.dll')"
+           Text="Set CS1_DIR to your Cities_Skylines installation directory." />
+  </Target>
+  <Target Name="InstallCompanion" AfterTargets="Build" Condition="Exists('$(InstallDir)')">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(InstallDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Installed $(TargetFileName) in $(InstallDir)" />
+  </Target>
+</Project>

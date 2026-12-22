@@ -229,5 +229,5 @@ export interface RenderOptions extends ViewFilters {
   showControlHandles: boolean;
   editor?: { screenSize: number; labels: boolean; daylight: boolean };
 }
-export type Mode = 'city' | 'edit' | 'preview';
+export type Mode = 'city' | 'edit' | 'preview' | 'poster';
 export type Drawer = 'ai' | 'agent' | 'inspect' | 'export' | 'layers' | '';

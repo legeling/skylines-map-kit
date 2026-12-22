@@ -1,4 +1,4 @@
-import { mkdir, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
@@ -9,9 +9,8 @@ import type { Files } from './files';
 import { planningProject } from './review';
 
 const INBOX = Object.freeze({
-  modFolder: 'SkylinesMapPlanner',
-  modsDataDir: 'ModsData',
-  inboxDir: 'inbox',
+  workspaceFolder: 'SkylinesMapPlanner',
+  documentsDir: 'Documents',
   extension: '.smp.json',
   defaultMapId: 'shared',
   defaultSlug: 'city-plan',
@@ -54,37 +53,12 @@ export interface SendToGameResult {
 }
 
 /**
- * 列出不同系统下天际线一代与二代的用户数据根目录候选路径。
- * @throws 无，不存在的目录由调用方检测跳过。
- */
-function gameDataRoots(gameVersion: GameVersion): string[] {
-  const home = homedir();
-  const support = join(home, 'Library', 'Application Support');
-  const bases = [
-    join(home, 'AppData', 'LocalLow'),
-    process.env.LOCALAPPDATA ?? join(home, 'AppData', 'Local'),
-    support,
-    join(home, '.local', 'share'),
-  ];
-  let gameDir = 'Cities Skylines II';
-  if (gameVersion === 'cs1') {
-    gameDir = 'Cities_Skylines';
-  }
-  return bases.map((base) => join(base, 'Colossal Order', gameDir));
-}
-
-/**
- * 检测本机已存在的游戏用户目录，并返回伴侣 Mod 收件箱路径。
- * @throws 未找到已安装的游戏目录时抛出提示错误。
+ * 返回跨平台统一的规划工作目录（默认 ~/Documents/SkylinesMapPlanner/<game>），
+ * 导出地图与规划方案均归档在同一目录下，便于用户管理与伴侣 Mod 自动读取。
+ * @throws 无。
  */
 async function detectGameInboxRoot(gameVersion: GameVersion): Promise<string> {
-  for (const candidate of gameDataRoots(gameVersion)) {
-    const info = await stat(candidate).catch(() => null);
-    if (info && info.isDirectory()) {
-      return join(candidate, INBOX.modsDataDir, INBOX.modFolder, INBOX.inboxDir);
-    }
-  }
-  throw new Error('未找到本机游戏目录，请先运行一次游戏或通过 --dir 指定伴侣 Mod 收件箱目录');
+  return join(homedir(), INBOX.documentsDir, INBOX.workspaceFolder, gameVersion);
 }
 
 /**

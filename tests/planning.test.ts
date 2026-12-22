@@ -903,3 +903,85 @@ it(
   },
   STREETS.timeout,
 );
+
+it('检测远离航道的港口与非高架跨航道道路，高架与隧道放行', () => {
+  const doc = newProject('cs2', '水运体检', null, 'diagram', null);
+  doc.geojson = {
+    sourceName: 'shipping.geojson',
+    featureCount: 1,
+    polygons: [],
+    lines: [
+      {
+        kind: 'road',
+        transport: 'navigation',
+        points: [
+          { x: 100, y: 500 },
+          { x: 900, y: 500 },
+        ],
+      },
+    ],
+  };
+  doc.plan.zones = [
+    {
+      id: 'port-far',
+      name: '远离航道港',
+      category: 'port',
+      polygon: [
+        { x: 200, y: 120 },
+        { x: 280, y: 120 },
+        { x: 280, y: 180 },
+        { x: 200, y: 180 },
+      ],
+    },
+    {
+      id: 'port-near',
+      name: '深水良港',
+      category: 'port',
+      polygon: [
+        { x: 500, y: 470 },
+        { x: 580, y: 470 },
+        { x: 580, y: 510 },
+        { x: 500, y: 510 },
+      ],
+    },
+  ];
+  doc.plan.roads = [
+    {
+      id: 'ground-cross',
+      name: '地面穿航道路',
+      tier: 'arterial',
+      grade: 'ground',
+      points: [
+        { x: 300, y: 350 },
+        { x: 300, y: 650 },
+      ],
+    },
+    {
+      id: 'bridge-cross',
+      name: '高架跨航桥',
+      tier: 'arterial',
+      grade: 'elevated',
+      points: [
+        { x: 700, y: 350 },
+        { x: 700, y: 650 },
+      ],
+    },
+    {
+      id: 'tunnel-cross',
+      name: '海底隧道',
+      tier: 'arterial',
+      grade: 'tunnel',
+      points: [
+        { x: 800, y: 350 },
+        { x: 800, y: 650 },
+      ],
+    },
+  ];
+  const report = auditPlan(doc);
+  expect(
+    report.findings.filter((f) => f.category === 'port_navigation').map((f) => f.featureId),
+  ).toEqual(['port-far']);
+  expect(
+    report.findings.filter((f) => f.category === 'navigation_clearance').map((f) => f.featureId),
+  ).toEqual(['ground-cross']);
+});

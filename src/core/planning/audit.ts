@@ -57,6 +57,10 @@ interface FrontageMetrics {
   sparseUrbanTiles: number;
 }
 
+const WATERWAY = Object.freeze({
+  maxPortNavGapM: 350,
+});
+
 const limits = Object.freeze({
   waterPct: 8,
   parkWaterPct: 35,
@@ -607,6 +611,7 @@ export function auditPlan(project: Project, options: AuditOptions = {}): AuditRe
   metrics.components = checkTopology(project, findings);
   checkJunctions(junctions, findings);
   checkAssets(project.plan, zones, findings);
+  checkWaterways(project, roads, districts, findings);
   const errors = findings.filter((f) => f.severity === 'error').length;
   return {
     summary: {
@@ -1051,6 +1056,96 @@ function checkAssets(
         shortfallM: Math.round(seat.shortfallM),
       }),
     );
+  }
+}
+
+/**
+ * 核对航道相关选址：港口须贴近航道布置；跨航道道路须采用高架桥或隧道，避免地面路阻断通航。
+ * @throws 无。
+ */
+function checkWaterways(
+  project: Project,
+  roads: DerivedRoad[],
+  districts: District[],
+  out: AuditFinding[],
+): void {
+  const channels = (project.geojson?.lines ?? []).filter(
+    (line) => line.transport === 'navigation' && line.points.length >= 2,
+  );
+  if (!channels.length) {
+    return;
+  }
+  const km = metresPerUnit(project.plan);
+
+  for (const district of districts) {
+    if (district.zone.category !== 'port') {
+      continue;
+    }
+    const samples = [district.center, ...district.polygon];
+    let nearestUnits = Infinity;
+    for (const channel of channels) {
+      for (let i = 1; i < channel.points.length; i++) {
+        const start = channel.points[i - 1]!;
+        const end = channel.points[i]!;
+        for (const sample of samples) {
+          const projected = projectPoint(sample, start, end);
+          const gap = Math.hypot(sample.x - projected.x, sample.y - projected.y);
+          if (gap < nearestUnits) {
+            nearestUnits = gap;
+          }
+        }
+      }
+    }
+    const gapM = nearestUnits * km;
+    if (gapM > WATERWAY.maxPortNavGapM) {
+      out.push(
+        finding(
+          district.zone,
+          district.center,
+          'warning',
+          'port_navigation',
+          `港口距最近航道约 ${Math.round(gapM)} m，建议将港池贴近航道布置并核对通航水深。`,
+          { distanceM: Math.round(gapM) },
+        ),
+      );
+    }
+  }
+
+  for (const road of roads) {
+    if (road.grade === 'elevated' || road.grade === 'tunnel') {
+      continue;
+    }
+    let hitPoint: Point2D | null = null;
+    for (let i = 1; i < road.points.length && !hitPoint; i++) {
+      const a = road.points[i - 1]!;
+      const b = road.points[i]!;
+      for (const channel of channels) {
+        for (let j = 1; j < channel.points.length; j++) {
+          const cross = intersection(a, b, channel.points[j - 1]!, channel.points[j]!);
+          if (cross !== null) {
+            hitPoint = {
+              x: a.x + (b.x - a.x) * cross,
+              y: a.y + (b.y - a.y) * cross,
+            };
+            break;
+          }
+        }
+        if (hitPoint) {
+          break;
+        }
+      }
+    }
+    if (hitPoint) {
+      out.push(
+        finding(
+          road,
+          hitPoint,
+          'warning',
+          'navigation_clearance',
+          '跨越航道但未设为高架桥或隧道，请核对通航净高或开合桥方案。',
+        ),
+      );
+    }
   }
 }
 

@@ -3,13 +3,13 @@
   "version": "1.0.0",
   "private": false,
   "type": "module",
-  "description": "Open-source planning engine, CLI, Agent Skills, exchange protocol and companion Mod specifications for Cities: Skylines II and I.",
+  "description": "True 1:1 city planning engine, standalone CLI, AI Agent Skills, and native CS1/CS2 companion Mods for Cities: Skylines I & II (https://skylines.lingxiaotian.com).",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/legeling/skylines-map-kit.git"
   },
-  "homepage": "https://github.com/legeling/skylines-map-kit#readme",
+  "homepage": "https://skylines.lingxiaotian.com",
   "bugs": {
     "url": "https://github.com/legeling/skylines-map-kit/issues"
   },

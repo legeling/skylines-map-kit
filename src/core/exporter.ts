@@ -4,6 +4,12 @@ import { pngBytes } from './protocol/png';
 import { type Project } from './schema';
 import { renderBlueprint, fullLayers } from './renderer';
 import { paintCalibration } from './construction';
+import {
+  posterDimensions,
+  renderShowcasePoster,
+  type PosterSheet,
+} from './poster-renderer';
+import type { SampleKind } from './surfaces';
 import type { GeoJsonOverlay, LayerConfig, LayerId, MapPlan } from '../types/planner';
 
 export function triggerDownload(blob: Blob, filename: string): void {
@@ -83,6 +89,40 @@ export async function exportCalibrationPng(params: {
   paintCalibration(ctx, params.plan, size, params.anchors);
   const game = params.plan.gameVersion;
   const filename = `${slugifyTitle(params.plan.title)}-${game}-calibration-${size}.png`;
+  await exportCanvasToPng(canvas, filename);
+  return filename;
+}
+
+/**
+ * 导出精装总体规划展板 PNG（总规全景、交通、产业、居住公服），与 CLI `smp render --mode showcase` 共享同一套渲染器。
+ * @throws 浏览器不支持 Canvas 或 PNG 编码失败时抛出错误。
+ */
+export async function exportMasterplanPosterPng(params: {
+  plan: MapPlan;
+  sheet: PosterSheet;
+  terrainImage: CanvasImageSource | null;
+  terrainKind?: SampleKind;
+  photo?: boolean;
+  geojsonOverlay: GeoJsonOverlay | null;
+  resolution: 2048 | 4096;
+}): Promise<string> {
+  const { width, height } = posterDimensions(params.resolution);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('浏览器不支持 Canvas 2D 导出');
+  }
+  renderShowcasePoster(ctx, params.plan, {
+    size: params.resolution,
+    sheet: params.sheet,
+    terrainImage: params.terrainImage,
+    terrainKind: params.terrainKind,
+    photo: params.photo,
+    geojsonOverlay: params.geojsonOverlay,
+  });
+  const filename = `${slugifyTitle(params.plan.title)}-${params.sheet}-${params.resolution}.png`;
   await exportCanvasToPng(canvas, filename);
   return filename;
 }

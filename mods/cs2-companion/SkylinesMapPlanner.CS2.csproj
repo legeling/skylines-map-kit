@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>SkylinesMapPlanner</AssemblyName>
+    <RootNamespace>SkylinesMapPlanner.CS2</RootNamespace>
+    <PublishConfigurationPath>Properties\PublishConfiguration.xml</PublishConfigurationPath>
+    <Version>1.0.0</Version>
+    <CSII_TOOLPATH Condition="'$(CSII_TOOLPATH)' == ''">$([System.Environment]::GetEnvironmentVariable('CSII_TOOLPATH'))</CSII_TOOLPATH>
+    <HasOfficialToolchain Condition="'$(CSII_TOOLPATH)' != '' and Exists('$(CSII_TOOLPATH)\Mod.props') and Exists('$(CSII_TOOLPATH)\Mod.targets')">true</HasOfficialToolchain>
+    <SteamGame>steamapps\common\Cities Skylines II</SteamGame>
+    <CS2_DIR Condition="'$(CS2_DIR)' == '' and Exists('$(MSBuildProgramFiles32)\Steam\$(SteamGame)\Cities2_Data')">$(MSBuildProgramFiles32)\Steam\$(SteamGame)</CS2_DIR>
+    <CS2_DIR Condition="'$(CS2_DIR)' == '' and Exists('$(ProgramFiles)\Steam\$(SteamGame)\Cities2_Data')">$(ProgramFiles)\Steam\$(SteamGame)</CS2_DIR>
+    <CS2_DIR Condition="'$(CS2_DIR)' == '' and Exists('D:\SteamLibrary\$(SteamGame)\Cities2_Data')">D:\SteamLibrary\$(SteamGame)</CS2_DIR>
+    <CS2_DIR Condition="'$(CS2_DIR)' == '' and Exists('E:\SteamLibrary\$(SteamGame)\Cities2_Data')">E:\SteamLibrary\$(SteamGame)</CS2_DIR>
+    <CS2_DIR Condition="'$(CS2_DIR)' == '' and Exists('F:\SteamLibrary\$(SteamGame)\Cities2_Data')">F:\SteamLibrary\$(SteamGame)</CS2_DIR>
+    <CS2_DIR Condition="'$(CS2_DIR)' == '' and Exists('G:\SteamLibrary\$(SteamGame)\Cities2_Data')">G:\SteamLibrary\$(SteamGame)</CS2_DIR>
+    <CS2Managed>$(CS2_DIR)\Cities2_Data\Managed</CS2Managed>
+    <CS2ModsDir>$(USERPROFILE)\AppData\LocalLow\Colossal Order\Cities Skylines II\Mods</CS2ModsDir>
+    <CS2InstallDir>$(CS2ModsDir)\$(AssemblyName)</CS2InstallDir>
+  </PropertyGroup>
+  <Import Project="$(CSII_TOOLPATH)\Mod.props" Condition="'$(HasOfficialToolchain)' == 'true'" />
+  <Import Project="$(CSII_TOOLPATH)\Mod.targets" Condition="'$(HasOfficialToolchain)' == 'true'" />
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="all" Condition="'$(HasOfficialToolchain)' != 'true'" />
+    <Compile Include="..\SkylinesMapPlanner.Core\*.cs" Link="Core\%(Filename)%(Extension)" />
+    <Reference Include="Game;Colossal.Core;Colossal.Logging;Colossal.IO.AssetDatabase;Colossal.Localization;Colossal.UI;Colossal.UI.Binding;Colossal.PSI.Common;Colossal.Mathematics;Unity.InputSystem;UnityEngine.CoreModule;Unity.Collections;Unity.Entities;Unity.Mathematics;Unity.Burst" Condition="'$(HasOfficialToolchain)' == 'true'">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Game;Colossal.Core;Colossal.Logging;Colossal.IO.AssetDatabase;Colossal.Localization;Colossal.UI;Colossal.UI.Binding;Colossal.PSI.Common;Colossal.Mathematics;Unity.InputSystem;UnityEngine.CoreModule;Unity.Collections;Unity.Entities;Unity.Mathematics;Unity.Burst" Condition="'$(HasOfficialToolchain)' != 'true'">
+      <HintPath>$(CS2Managed)\%(Identity).dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <!-- 完整安装可直接绑定 Unity 剪贴板。精简的 Managed 参考包有时未包含 IMGUI 模块。 -->
+  <PropertyGroup>
+    <ImguiAssembly Condition="'$(ImguiAssembly)' == ''">$(CS2Managed)\UnityEngine.IMGUIModule.dll</ImguiAssembly>
+    <DefineConstants Condition="'$(HasOfficialToolchain)' == 'true' or Exists('$(ImguiAssembly)')">$(DefineConstants);HAS_IMGUI</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(HasOfficialToolchain)' == 'true' or Exists('$(ImguiAssembly)')">
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath Condition="'$(HasOfficialToolchain)' != 'true'">$(ImguiAssembly)</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckCs2Game" BeforeTargets="ResolveAssemblyReferences" Condition="'$(HasOfficialToolchain)' != 'true'">
+    <Error Condition="'$(CS2_DIR)' == '' or !Exists('$(CS2Managed)\Game.dll')"
+           Text="Set CSII_TOOLPATH or CS2_DIR to your Cities Skylines II installation directory." />
+  </Target>
+  <Target Name="InstallCs2CompanionLocal" AfterTargets="Build" Condition="'$(HasOfficialToolchain)' != 'true' and Exists('$(CS2InstallDir)')">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(CS2InstallDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Installed $(TargetFileName) in $(CS2InstallDir)" />
+  </Target>
+</Project>

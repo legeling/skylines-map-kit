@@ -106,13 +106,21 @@ metadata:
 
 ## 6. 校验、体检与放大返修
 
-1. 运行 `smp validate` 校验格式，再用 `smp audit-plan` 做体检。完整总规用 `--mode masterplan`，按真实改地策略选 `conservative` 或 `active`。修复格式、重复 ID、重叠、泡水、陡坡、悬空立交和孤岛等错误，并重点排查 `junction_fit`、`asset_fit`、`sparse_streets` 与 `native_alignment`，复查后仅在 `summary.errors` 为 0 时报告通过。局部专项用 `default`，说明检查范围。
+1. 运行 `smp validate` 校验格式，再用 `smp audit-plan` 做体检。完整总规用 `--mode masterplan`，按真实改地策略选 `conservative` 或 `active`。修复格式、重复 ID、重叠、泡水、陡坡、悬空立交和孤岛等错误，并重点排查 `junction_fit`、`asset_fit`、`sparse_streets`、`native_alignment`、`port_navigation` 与 `navigation_clearance`，复查后仅在 `summary.errors` 为 0 时报告通过。局部专项用 `default`，说明检查范围。
 2. 分列警告、建议和未知项。未采用的资源、机场、港口或额外线路要结合本局目标解释，不能为消除提示硬塞设施。重点复查噪音隔离、水塔、单行方向与站前货车排队。
 3. 用 `smp render-review --view plan` 出全景图并亲自查看，再用 `--view crop --region` 放大起始区与关键立交。起始区外扩约 40 单位并裁到图幅内，检查第一条接路、水电与后续扩建。逐臂核对转向，再查桥隧分层、换乘步行和组团支撑。返修后复查受影响区域。
 
 ## 7. 交付工程与施工说明
 
-交付可编辑的完整工程备份 `project.json`、轻量分享 `plan.json`、`overlay-bundle`、4096 纯净施工描红 PNG、对位校准图 PNG、总规全景/交通/产业/居住公服展板、起步区和关键节点放大图，以及分期城市建设方案书。CS1 推荐 **Image Overlay Renewal**（`Ctrl+I`，PNG 放入 `Files/` 目录，先载入校准图对位再切施工描红；旧版 OverLayer v2 已停更，兼容时改名为 `overlay.png`）；使用伴侣 Mod 时直接运行 `smp send-to-game planned.json` 推送轻量 `*.smp.json`。只报告真实生成和检查过的结果。
+交付可编辑的完整工程备份 `project.json`、轻量分享 `plan.json`、`overlay-bundle`、4096 纯净施工描红 PNG、对位校准图 PNG、总规全景/交通/产业/居住公服展板、起步区和关键节点放大图，以及分期城市建设方案书。玩家把 `project.json` 或 `plan.json` 拖进网页工作台即可在 **3D 白模 / 2D 蓝图 / 总规展板** 实时查看并导出高清图；使用官方伴侣 Mod 时，直接运行 `smp send-to-game planned.json` 将轻量 `*.smp.json` 写入统一工作目录，回到游戏点一下即可贴地施工（如需第三方叠图工具备选，CS1 推荐 **Image Overlay Renewal**，`Ctrl+I`）。只报告真实生成和检查过的结果。
+
+### 统一工作目录与清理说明
+
+- **默认统一工作目录**（动态按当前系统用户主目录解析，可在伴侣 Mod 选项中自定义）：
+  - Windows：`%USERPROFILE%\Documents\SkylinesMapPlanner\cs1\<mapId>\`
+  - macOS / Linux：`~/Documents/SkylinesMapPlanner/cs1/<mapId>/`
+- **目录内容与体积**：游戏导出的实测底图 `map.project.json`（约 1 MB，无变化自动去重）与所有规划文件 `*.smp.json`（单份约 0.5 MB）均归档在此处，整体占用极小。
+- **如何清理**：在游戏内伴侣 Mod 点击「打开工作目录」，直接删除不再需要的 `*.smp.json` 或整张旧地图的 `<mapId>` 文件夹即可，不影响游戏本体与存档。
 
 ### CLI 分步示例
 
