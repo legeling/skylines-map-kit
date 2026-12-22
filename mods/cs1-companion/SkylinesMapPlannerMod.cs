@@ -23,7 +23,13 @@ namespace SkylinesMapPlanner.CS1
         internal static bool ShowGrid { get { return PlayerPrefs.GetInt(GridKey, Disabled) != 0; } }
         internal static float Opacity { get { return PlayerPrefs.GetFloat(OpacityKey, LayerVisibility.DefaultOpacity); } }
 
-        public string Name { get { return Cs1Locale.Caption(PlannerText.ChineseName); } }
+        public string Name
+        {
+            get
+            {
+                return Cs1Locale.Caption(PlannerText.ChineseName) + " v" + PlannerText.ModVersion();
+            }
+        }
         public string Description
         {
             get
@@ -57,6 +63,11 @@ namespace SkylinesMapPlanner.CS1
             status.wordWrap = true;
             status.autoHeight = true;
             status.text = "手动搜索会向官网发送地图名和游戏版本。导出文件保留在本机。";
+            int loadedCopies = PlannerText.CountLoadedModAssemblies();
+            if (loadedCopies > 1)
+            {
+                status.text = PlannerText.DuplicateInstallWarning(loadedCopies).Get(Cs1Locale.Chinese);
+            }
             Action<string> feedback = message =>
             {
                 status.text = message;

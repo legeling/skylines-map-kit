@@ -5,6 +5,7 @@ using Game;
 using Game.Input;
 using Game.Modding;
 using Game.SceneFlow;
+using UnityEngine;
 
 namespace SkylinesMapPlanner.CS2
 {
@@ -12,6 +13,7 @@ namespace SkylinesMapPlanner.CS2
     public sealed class Mod : IMod
     {
         internal const string Name = "SkylinesMapPlanner";
+        private const string ActiveGuardName = "SkylinesMapPlanner.CS2.ActiveGuard";
         internal const string ToggleOverlayAction = "TogglePlannerOverlay";
         internal const string ToggleZonesAction = "TogglePlannerZones";
         internal const string ToggleArterialsAction = "TogglePlannerArterials";
@@ -33,11 +35,26 @@ namespace SkylinesMapPlanner.CS2
         internal static ProxyAction CycleElevationShortcut { get; private set; }
 
         private readonly Dictionary<string, PlannerLocale> sources = new Dictionary<string, PlannerLocale>();
+        private GameObject activeGuard;
 
         /// <summary>注册原生快捷键与选项；主循环处理输入，渲染阶段只提交一遍图元。</summary>
         /// <exception cref="System.InvalidOperationException">游戏尚未初始化设置或输入系统。</exception>
         public void OnLoad(UpdateSystem updateSystem)
         {
+            // 跨程序集防双开：同时装有 Paradox Mods 订阅版与本地目录副本时，仅允许首份实例注册系统与渲染。
+            if (GameObject.Find(ActiveGuardName) != null)
+            {
+                int loadedCopies = PlannerText.CountLoadedModAssemblies();
+                if (loadedCopies < 2)
+                {
+                    loadedCopies = 2;
+                }
+                Debug.LogWarning("[SkylinesMapPlanner] " + PlannerText.DuplicateInstallWarning(loadedCopies).Get(CompanionSettings.IsChineseLocale()));
+                return;
+            }
+            activeGuard = new GameObject(ActiveGuardName);
+            Object.DontDestroyOnLoad(activeGuard);
+
             Settings = new CompanionSettings(this);
             var chinese = new PlannerLocale(Settings, true);
             var english = new PlannerLocale(Settings, false);
@@ -113,6 +130,12 @@ namespace SkylinesMapPlanner.CS2
                 }
                 sources.Clear();
                 Settings = null;
+            }
+
+            if (activeGuard != null)
+            {
+                Object.Destroy(activeGuard);
+                activeGuard = null;
             }
         }
     }

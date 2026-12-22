@@ -3,7 +3,6 @@
     <AssemblyName>SkylinesMapPlanner</AssemblyName>
     <RootNamespace>SkylinesMapPlanner.CS2</RootNamespace>
     <PublishConfigurationPath>Properties\PublishConfiguration.xml</PublishConfigurationPath>
-    <Version>1.0.0</Version>
     <CSII_TOOLPATH Condition="'$(CSII_TOOLPATH)' == ''">$([System.Environment]::GetEnvironmentVariable('CSII_TOOLPATH'))</CSII_TOOLPATH>
     <HasOfficialToolchain Condition="'$(CSII_TOOLPATH)' != '' and Exists('$(CSII_TOOLPATH)\Mod.props') and Exists('$(CSII_TOOLPATH)\Mod.targets')">true</HasOfficialToolchain>
     <SteamGame>steamapps\common\Cities Skylines II</SteamGame>

@@ -31,8 +31,8 @@ Source & Docs: https://github.com/legeling/skylines-map-kit
   <Screenshot Value="Properties/Screenshots/01-Masterplan.png" />
   <Screenshot Value="Properties/Screenshots/02-Harbor.png" />
   <Tag Value="Code Mod" />
-  <ModVersion Value="1.0.0" />
+  <ModVersion Value="1.0.1" />
   <GameVersion Value="1.*" />
-  <ChangeLog>v1.0.0 正式发布：支持一键导出实测地形与原版路网、通用 AI 提示词、官网方案广场直连、高架/地面/地下分层清晰渲染与按当前地图智能筛选。</ChangeLog>
+  <ChangeLog>v1.0.1：新增 32x32 零 GC 空间索引、相机视口地面裁剪与视角高度自动 LOD 渲染优化；完整中英双语自动切换；统一版本号显示与防多渠道重复加载保护。</ChangeLog>
   <ExternalLink Type="github" Url="https://github.com/legeling/skylines-map-kit" />
 </Publish>

@@ -20,9 +20,11 @@
 <p align="center">
   <a href="https://skylines.lingxiaotian.com">官网与图展广场</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">下载 Mod 管理器（Windows EXE）</a>
+  <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348">CS1 Steam 创意工坊</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">Release v1.0.0</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">Windows Mod 管理器</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.1">Release v1.0.1</a>
   &nbsp;·&nbsp;
   <a href="mods/README.md">游戏内 Mod 文档</a>
   &nbsp;·&nbsp;
@@ -54,7 +56,7 @@
 - **macOS / Linux**：`~/Documents/SkylinesMapPlanner/<cs1|cs2>/<mapId>/`
 
 1. **在游戏里导出当前地图（或直接搜在线规划）**
-   - 安装 **天际线规划器 Mod**（下方提供 Windows 双击 EXE 安装器与一行命令，无需等待创意工坊上架）；
+   - 安装 **天际线规划器 Mod**（CS1 推荐直接在 Steam 创意工坊一键订阅；CS2 或离线环境可使用下方 Windows 安装器或一行命令）；
    - 进图后点击 **「导出地图并复制 AI 提示词」**（同地图无地形/路网变化自动去重，不生成冗余副本），或直接点击 **「搜当前地图在线规划」**，从官网 [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com) 自动匹配并一键下载当前地图的公开方案。
 2. **粘贴给本地 AI 助手规划，或拖进官网工作台**
    - 将剪贴板里的通用提示词发给任意本地 AI 助手（Codex、Cursor、Antigravity 等）——即使本机还没装过 Skill 或 CLI，提示词也会引导助手自动检查并装齐工具，基于实测地形 `map.project.json` 完成真 1:1 规划、自动校验并把 `.smp.json` 存回同一个地图目录；
@@ -75,25 +77,31 @@
 | 购地区块 | `9 × 9 = 81` 块（每块 `1,920 m`） | `23 × 23 = 529` 块（每块 `623.30 m`） |
 | 划区网格与最大进深 | `1u = 8 m`，单侧最大 `4u = 32 m` | `1u = 8 m`，单侧最大 `6u = 48 m` |
 | 道路真实路幅 | 2 / 4 / 6 车道 `16 / 24 / 32 m`，单向高速 `8 / 12 / 16 / 20 m`，双向六车道高速 `36 m` | 同左 |
-| 游戏内 Mod 分发渠道 | Steam 创意工坊（AppID `255710`） / GitHub Release | Paradox Mods / GitHub Release |
+| 游戏内 Mod 分发渠道 | [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348) / GitHub Release | Paradox Mods（即将上架） / GitHub Release |
 
 ---
 
-## 一键安装天际线规划器 Mod（CS1 / CS2）
+## 安装天际线规划器 Mod（CS1 / CS2）
 
-### 方式一：Windows 轻量 Mod 管理器（推荐，单文件 EXE，支持检查更新与离线安装）
+### 方式一：官方创意工坊直接订阅（推荐，自动跟随更新）
+
+- **《城市：天际线》（CS1）**：直接订阅 **[Steam 创意工坊（ID 3861079348）](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348)**，进入游戏在「内容管理 → 模组」勾选启用即可，后续版本由 Steam 自动更新。
+- **《都市：天际线 II》（CS2）**：Paradox Mods 即将上架；上架前请使用下方方式二安装。
+
+> **防止双份版本冲突**：同一款游戏只保留一种安装渠道。若已订阅 Steam 创意工坊，请勿同时保留本地手动目录副本；我们的安装器、脚本与游戏内 Mod 均内置重复安装检测与防双开保护。
+
+### 方式二：Windows 轻量 Mod 管理器（适合 CS2 上架前、离线或非工坊用户）
 
 直接下载 **[SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)** 并双击运行：
 
-- 自动识别本机 CS1 / CS2 目录及已安装的 Mod 真实版本号，启动后静默检查 GitHub Releases 最新版本，发现新版可一键在线拉取更新；
-- 内置当前正式版 CS1 与 CS2 Mod，**断网也可离线安装**，基于 Windows 10 / 11 自带 `.NET Framework 4.8` 运行、免装运行库；
-- 内置一键卸载（保留规划文件）、直达 Mod 目录、直达规划工作目录与官网入口；
-- 命令行模式支持 `--check-update`、`--online`、`--cs1`、`--cs2`、`--all`、`--uninstall`。
+- 自动识别本机 CS1 / CS2 目录、已装真实版本号以及 **Steam 创意工坊订阅状态**（已订阅 CS1 时自动避免重复安装本地副本，并提示清理多余本地目录）；
+- 启动后静默检查 GitHub Releases 最新版本，发现新版可一键在线拉取更新；内置当前正式版 CS1 与 CS2 Mod，**断网也可离线安装**（基于 Windows 10 / 11 自带 `.NET Framework 4.8`，免装运行库）；
+- 支持一键卸载（保留规划文件）、直达目录与静默命令参数（`--check-update`、`--online`、`--cs1`、`--cs2`、`--all`、`--uninstall`）。
 
-### 方式二：一行命令自动安装（PowerShell / macOS / Linux）
+### 方式三：一行命令或手动 ZIP（开发者 / macOS / Linux）
 
 ```powershell
-# Windows PowerShell（自动识别本机 CS1 / CS2 并安装；可用 $env:SMP_MOD_GAME="cs1"|"cs2"|"all" 指定）
+# Windows PowerShell（自动识别本机 CS1 / CS2，检测到 CS1 已订阅创意工坊时自动跳过本地重复安装）
 irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex
 ```
 
@@ -102,7 +110,7 @@ irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/ins
 curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.sh | sh
 ```
 
-> 也可以直接从 [GitHub Releases](https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0) 下载 `SkylinesMapPlanner-CS1-Mod.zip` / `SkylinesMapPlanner-CS2-Mod.zip` 手动解压。
+> 也可以直接从 [GitHub Releases](https://github.com/legeling/skylines-map-kit/releases/latest) 下载 `SkylinesMapPlanner-CS1-Mod.zip` / `SkylinesMapPlanner-CS2-Mod.zip` 手动解压。
 
 ---
 
@@ -158,8 +166,12 @@ smp audit-plan planned.json --mode masterplan --out audit.json
 # 推送轻量 .smp.json 到统一工作目录（供天际线规划器 Mod 一键加载）
 smp send-to-game planned.json
 
-# 渲染高清总规展板或静态底图用于复核与分享
-smp render planned.json --mode showcase --sheet master --out masterplan.png
+# 渲染高清总规展板用于复核
+smp render planned.json --mode showcase --sheet masterplan --out masterplan.png
+
+# 登录官网并一键发布到方案广场（支持 --draft 保存为云端私有草稿）
+smp login
+smp publish planned.json --title "我的城市规划" --summary "客货分流 + 轨交主轴"
 ```
 
 ---
@@ -168,7 +180,7 @@ smp render planned.json --mode showcase --sheet master --out masterplan.png
 
 ```text
 skylines-map-kit/
-├── mods/                     # 天际线规划器游戏内 Mod（Core / 120 项单测 / CS1 / CS2 / Windows EXE 安装器）
+├── mods/                     # 天际线规划器游戏内 Mod（Core / 145 项单测 / CS1 / CS2 / Windows EXE 安装器）
 ├── skills/                   # CS1 & CS2 独立 AI 规划技能包（npx skills add 入口）
 ├── scripts/                  # install-mods.{ps1,sh} 与 install.{ps1,sh} 一键安装脚本
 ├── src/
@@ -189,6 +201,8 @@ skylines-map-kit/
 ## 相关链接与开源协议
 
 - **官方规划网站 & 图展广场**：[https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)
+- **天际线 1 游戏内 Mod（Steam 创意工坊）**：[https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348)
+- **玩家交流 QQ 群**：`1106800681`（「别问，问就是在修路」）
 - **开源仓库**：[https://github.com/legeling/skylines-map-kit](https://github.com/legeling/skylines-map-kit)
 - **问题反馈**：[GitHub Issues](https://github.com/legeling/skylines-map-kit/issues)
 - **许可协议**：MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`)，详见 [LICENSE](LICENSE)。

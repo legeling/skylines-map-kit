@@ -12,9 +12,12 @@ This directory contains the native in-game mods, shared C# core library, unit te
 2. **Active-Map Filtering & Built-in Online Showcase**: Automatically filters local plans to the active map (`Show All Maps` toggle available) and searches public builds directly on `https://skylines.lingxiaotian.com` with one-click download and an **Open Website** shortcut.
 3. **Elevation-Aware Overlay Rendering**: Distinct visual styles for elevated roads (white guardrails + pier ticks), ground roads (solid bands), and tunnels (dashed lines + portal bars) rendered in strict underground → ground → elevated order, paired with hatched zoning borders and elevation filters.
 
-## Quick Install (Before Workshop / Paradox Mods Approval)
+## Installation
 
-- **Windows Lightweight Mod Manager (Recommended, Single EXE)**: Download [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe) to auto-detect CS1/CS2 and installed versions, check GitHub Releases for updates, update online or install offline, and uninstall cleanly (source in `mods/installer/`).
+- **Official Subscription (Recommended, Auto-Updated)**:
+  - **CS1**: Subscribe directly on [Steam Workshop (ID 3861079348)](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348).
+  - **CS2**: Paradox Mods is coming soon; use the Windows Mod Manager or shell script below in the meantime.
+- **Windows Lightweight Mod Manager (Single EXE, For CS2 or Offline Installs)**: Download [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe) to auto-detect CS1/CS2 versions and existing Steam Workshop subscriptions (preventing duplicate installs), check GitHub Releases for updates, update online or install offline, and uninstall cleanly (source in `mods/installer/`).
 - **Windows PowerShell One-Liner**:
   ```powershell
   irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex
@@ -24,11 +27,14 @@ This directory contains the native in-game mods, shared C# core library, unit te
   curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.sh | sh
   ```
 
+> **Version Management & Conflict Guard**: All C# projects inherit `<Version>` from a single source of truth (`mods/Directory.Build.props`). Published tags are never overwritten in place; every new release increments SemVer (`v1.0.1`, `v1.1.0`, etc.), and both the installer and in-game mods guard against dual-channel duplicate loads.
+
 ## Directory Layout
 
-- `mods/installer/` — Standalone Windows WinForms + CLI Mod Manager (`net472`) with GitHub Releases update checking, online ZIP updates, embedded offline fallback DLLs, installed version detection, and safe uninstall.
-- `mods/SkylinesMapPlanner.Core/` — Shared pure C# 7.3 core library with zero third-party NuGet dependencies (compatible with `net35`/Mono 2.0 and `net472`): JSON parser, pure C# 16-bit PNG encoder, `project.json` exporter, 1:1 coordinate & curve math, elevation geometry, hover inspector, online gallery client, and storage manager.
-- `mods/SkylinesMapPlanner.Core.Tests/` — 120 xUnit tests covering 16-bit PNG encoding, water masks, map export deduplication, elevation filtering, hover inspection, active-map matching, and storage safety.
+- `mods/Directory.Build.props` — Single version source of truth shared by Core, CS1, CS2, and the Windows installer.
+- `mods/installer/` — Standalone Windows WinForms + CLI Mod Manager (`net472`) with Steam Workshop duplicate detection, GitHub Releases update checking, online ZIP updates, embedded offline fallback DLLs, installed version detection, and safe uninstall.
+- `mods/SkylinesMapPlanner.Core/` — Shared pure C# 7.3 core library with zero third-party NuGet dependencies (compatible with `net35`/Mono 2.0 and `net472`): JSON parser, pure C# 16-bit PNG encoder, `project.json` exporter, 1:1 coordinate & curve math, 32×32 zero-GC spatial index & viewport LOD, elevation geometry, hover inspector, online gallery client, and storage manager.
+- `mods/SkylinesMapPlanner.Core.Tests/` — 145 xUnit tests covering 16-bit PNG encoding, water masks, map export deduplication, localization, spatial-index/zero-GC rendering performance, elevation filtering, hover inspection, active-map matching, and storage safety.
 - `mods/cs1-companion/` — CS1 in-game mod (bottom-right draggable launcher button, pure native Colossal UI panel, live hover element inspector & legend, real map exporter, Options page; distributed via Steam Workshop AppID `255710` & GitHub Releases).
 - `mods/cs2-companion/` — CS2 in-game mod (native `ModSetting` Options UI, real map exporter, terrain-conforming vector overlay renderer, customizable keybinds; distributed via Paradox Mods & GitHub Releases).
 
@@ -45,7 +51,7 @@ This directory contains the native in-game mods, shared C# core library, unit te
 ## Building & Testing Locally
 
 ```bash
-# Run all 120 core unit tests
+# Run all 145 core unit tests
 dotnet test mods/SkylinesMapPlanner.Core.Tests -c Release
 ```
 

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Net;
+using System.Reflection;
 
 namespace SkylinesMapPlanner.Core
 {
@@ -9,6 +10,8 @@ namespace SkylinesMapPlanner.Core
     {
         public const string ChineseName = "天际线规划器";
         public const string EnglishName = "Skylines Map Planner";
+        public const string ModAssemblyName = "SkylinesMapPlanner";
+        private const string FallbackVersion = "1.0.1";
         private readonly string chinese;
         private readonly string english;
 
@@ -17,6 +20,58 @@ namespace SkylinesMapPlanner.Core
         {
             this.chinese = chinese;
             this.english = english;
+        }
+
+        /// <summary>读取当前 Mod 程序集的三段式语义版本号，与 Directory.Build.props 保持唯一真源。</summary>
+        public static string ModVersion()
+        {
+            return FormatAssemblyVersion(Assembly.GetExecutingAssembly());
+        }
+
+        /// <summary>将程序集版本格式化为 Major.Minor.Build 三段文本。</summary>
+        public static string FormatAssemblyVersion(Assembly assembly)
+        {
+            if (assembly == null)
+            {
+                return FallbackVersion;
+            }
+            Version version = assembly.GetName().Version;
+            if (version == null)
+            {
+                return FallbackVersion;
+            }
+            int build = version.Build;
+            if (build < 0)
+            {
+                build = 0;
+            }
+            return version.Major + "." + version.Minor + "." + build;
+        }
+
+        /// <summary>
+        /// 检测当前进程是否加载了多份同名天际线规划器程序集（典型场景：同时启用了创意工坊版与本地目录版）。
+        /// </summary>
+        public static int CountLoadedModAssemblies()
+        {
+            Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+            int count = 0;
+            for (int i = 0; i < loaded.Length; i++)
+            {
+                AssemblyName name = loaded[i].GetName();
+                if (name != null && string.Equals(name.Name, ModAssemblyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        /// <summary>返回重复加载时的双语提示文案。</summary>
+        public static PlannerText DuplicateInstallWarning(int loadedCount)
+        {
+            return new PlannerText(
+                "检测到同时加载了 " + loadedCount + " 份天际线规划器（如同时启用了创意工坊版和本地目录版），已自动阻止重复渲染。请仅保留其中一份。",
+                "Detected " + loadedCount + " copies of Skylines Map Planner (for example Workshop + local folder). Duplicate rendering was skipped; please keep only one copy.");
         }
 
         /// <summary>按游戏语言选择文案，不依赖系统区域格式。</summary>

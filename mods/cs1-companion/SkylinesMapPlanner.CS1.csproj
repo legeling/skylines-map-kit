@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net35</TargetFramework>
-    <Version>1.0.0</Version>
     <LangVersion>7.3</LangVersion>
     <AssemblyName>SkylinesMapPlanner</AssemblyName>
     <RootNamespace>SkylinesMapPlanner.CS1</RootNamespace>

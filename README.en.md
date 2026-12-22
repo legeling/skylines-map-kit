@@ -20,9 +20,11 @@
 <p align="center">
   <a href="https://skylines.lingxiaotian.com">Web Studio & Showcase</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">Mod Manager (Windows EXE)</a>
+  <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348">CS1 Steam Workshop</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">Release v1.0.0</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">Windows Mod Manager</a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.1">Release v1.0.1</a>
   &nbsp;·&nbsp;
   <a href="mods/README.en.md">In-Game Mod Docs</a>
   &nbsp;·&nbsp;
@@ -54,7 +56,7 @@ All exported maps and city plans are stored in one unified workspace under your 
 - **macOS / Linux**: `~/Documents/SkylinesMapPlanner/<cs1|cs2>/<mapId>/`
 
 1. **Export your active map in-game (or search online plans)**
-   - Install **Skylines Map Planner Mod** via the Windows offline EXE installer or one-line command below (no need to wait for Steam Workshop / Paradox Mods).
+   - Install **Skylines Map Planner Mod** (for CS1, subscribe directly on Steam Workshop; for CS2 or offline installs, use the Windows Mod Manager or shell script below).
    - Click **Export Map & Copy AI Prompt** (automatic content deduplication prevents duplicate files when terrain/roads haven't changed), or click **Search Online Plans** to match and download public builds from [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com).
 2. **Paste into any local AI agent, or open in the Web Studio**
    - Paste the copied universal prompt into your local AI coding assistant (Codex, Cursor, Antigravity, etc.). Even on a fresh machine, the prompt guides the agent to verify/install the Skill and zero-Node `smp` CLI, plan against your real `map.project.json`, run audits, and save the `.smp.json` plan back into the same map folder.
@@ -75,26 +77,31 @@ All geometry, road widths, interchange radii, fixed asset footprints, and in-gam
 | Map tiles | `9 × 9 = 81` tiles (`1,920 m` each) | `23 × 23 = 529` tiles (`623.30 m` each) |
 | Zoning grid & max depth | `1u = 8 m`, max `4u = 32 m` per side | `1u = 8 m`, max `6u = 48 m` per side |
 | Physical road widths | 2 / 4 / 6-lane `16 / 24 / 32 m`; 1–4L 1-way highway `8 / 12 / 16 / 20 m`; 6L 2-way highway `36 m` | Same |
-| In-Game Mod distribution | Steam Workshop (AppID `255710`) / GitHub Release | Paradox Mods / GitHub Release |
+| In-Game Mod distribution | [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348) / GitHub Release | Paradox Mods (coming soon) / GitHub Release |
 
 ---
 
-## One-Click Mod Installation (CS1 & CS2)
+## Installing Skylines Map Planner Mod (CS1 & CS2)
 
-Install the native CS1 and CS2 mods right away without waiting for Steam Workshop or Paradox Mods approval:
+### Option 1: Official Workshop Subscription (Recommended, Auto-Updated)
 
-### Option 1: Windows Lightweight Mod Manager (Recommended, Single EXE with Update Check)
+- **Cities: Skylines (CS1)**: Subscribe directly on **[Steam Workshop (ID 3861079348)](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348)**, enable it in **Content Manager → Mods**, and Steam will keep it up to date automatically.
+- **Cities: Skylines II (CS2)**: Paradox Mods listing is coming soon. Until then, use Option 2 below.
+
+> **Avoid Dual-Channel Conflicts**: Keep only one installation channel per game. If you subscribe on Steam Workshop, do not keep a duplicate local folder copy; both our Mod Manager and the in-game mods include automatic duplicate detection and load guards.
+
+### Option 2: Windows Lightweight Mod Manager (For CS2, Offline, or Non-Workshop Installs)
 
 Download **[SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)** and double-click to run:
 
-- Auto-detects installed CS1 / CS2 folders and reads the real installed DLL version, checks GitHub Releases for newer versions automatically, and downloads/updates online in one click;
-- Embeds precompiled CS1 & CS2 DLLs for offline fallback with zero extra runtime required on Windows 10/11;
+- Auto-detects installed CS1 / CS2 folders, reads real installed DLL versions, and detects **existing CS1 Steam Workshop subscriptions** to avoid installing a conflicting duplicate local copy;
+- Checks GitHub Releases for newer versions automatically, downloads online updates in one click, and embeds precompiled CS1 & CS2 DLLs for offline fallback with zero extra runtime required on Windows 10/11;
 - Includes one-click uninstall (preserving your map plans), direct Mod/workspace folder shortcuts, and CLI flags (`--check-update`, `--online`, `--cs1`, `--cs2`, `--all`, `--uninstall`).
 
-### Option 2: One-Line Shell Install
+### Option 3: One-Line Shell Install or Manual ZIP (Developers / macOS / Linux)
 
 ```powershell
-# Windows PowerShell (auto-detects CS1/CS2; override via $env:SMP_MOD_GAME="cs1"|"cs2"|"all")
+# Windows PowerShell (auto-detects CS1/CS2 and skips CS1 local copy if Steam Workshop is subscribed)
 irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex
 ```
 
@@ -103,7 +110,7 @@ irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/ins
 curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.sh | sh
 ```
 
-> Manual ZIP archives (`SkylinesMapPlanner-CS1-Mod.zip` / `SkylinesMapPlanner-CS2-Mod.zip`) are also available on [GitHub Releases](https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0).
+> Manual ZIP archives (`SkylinesMapPlanner-CS1-Mod.zip` / `SkylinesMapPlanner-CS2-Mod.zip`) are also available on [GitHub Releases](https://github.com/legeling/skylines-map-kit/releases/latest).
 
 ---
 
@@ -159,8 +166,12 @@ smp audit-plan planned.json --mode masterplan --out audit.json
 # Push lightweight .smp.json into the unified Skylines Map Planner workspace
 smp send-to-game planned.json
 
-# Render high-resolution masterplan poster for review and sharing
-smp render planned.json --mode showcase --sheet master --out masterplan.png
+# Render high-resolution masterplan poster for review
+smp render planned.json --mode showcase --sheet masterplan --out masterplan.png
+
+# Sign in and publish directly to the online Showcase Square (add --draft for private cloud storage)
+smp login
+smp publish planned.json --title "My City Masterplan" --summary "Freight bypass + transit spine"
 ```
 
 ---
@@ -169,7 +180,7 @@ smp render planned.json --mode showcase --sheet master --out masterplan.png
 
 ```text
 skylines-map-kit/
-├── mods/                     # Native CS1 & CS2 Game Mods (Core / 120 tests / CS1 / CS2 / Windows EXE installer)
+├── mods/                     # Native CS1 & CS2 Game Mods (Core / 145 tests / CS1 / CS2 / Windows EXE installer)
 ├── skills/                   # Dedicated CS1 & CS2 AI Agent Skills (`npx skills add`)
 ├── scripts/                  # One-line install scripts (install-mods.{ps1,sh} & install.{ps1,sh})
 ├── src/
@@ -190,6 +201,8 @@ For building, installing, and publishing the CS1 & CS2 in-game mods, see [mods/R
 ## Links & License
 
 - **Web Studio & Showcase**: [https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)
+- **Cities: Skylines I In-Game Mod (Steam Workshop)**: [https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348)
+- **Community QQ Group**: `1106800681`
 - **Repository**: [https://github.com/legeling/skylines-map-kit](https://github.com/legeling/skylines-map-kit)
 - **Issues & Feedback**: [GitHub Issues](https://github.com/legeling/skylines-map-kit/issues)
 - **License**: MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`) — see [LICENSE](LICENSE).

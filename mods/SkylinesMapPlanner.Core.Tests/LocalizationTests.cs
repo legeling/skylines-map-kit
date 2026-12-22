@@ -188,5 +188,18 @@ namespace SkylinesMapPlanner.Core.Tests
             Assert.EndsWith(Folder, saved.ClipboardResult(false).Get(false));
             Assert.DoesNotMatch(@"[\u4e00-\u9fff]", PlannerText.Error(new IOException("网络暂不可用")).Get(false));
         }
+
+        /// <summary>版本号来自单一真源且重复安装警告同时提供中英文。</summary>
+        [Fact]
+        public void VersionAndDuplicateInstallWarning()
+        {
+            Assert.Matches(@"^\d+\.\d+\.\d+$", PlannerText.ModVersion());
+            Assert.Equal("1.0.1", PlannerText.ModVersion());
+            PlannerText warning = PlannerText.DuplicateInstallWarning(2);
+            Assert.Contains("2", warning.Get(true));
+            Assert.Contains("重复", warning.Get(true));
+            Assert.Contains("2 copies", warning.Get(false));
+            Assert.DoesNotMatch(@"[\u4e00-\u9fff]", warning.Get(false));
+        }
     }
 }

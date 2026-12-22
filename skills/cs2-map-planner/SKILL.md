@@ -1,6 +1,6 @@
 ---
 name: cs2-map-planner
-version: 1.0.0
+version: 1.0.1
 description: "为《都市：天际线 II》（Cities: Skylines II，CS2）玩家勘测 .cok、Carto、高度图或地图包，规划 529 格图幅上的城市。适用于风向资源分析、原生弧线与立交、公交慢行、商住混合、停车换乘和桥港设计，交付可编辑工程、分层描红图与分期施工方案。"
 metadata:
   requires:
@@ -125,8 +125,35 @@ metadata:
 
 向玩家交付最终结果时，**严禁只发纯文字方案和 JSON 路径**，必须先渲染并**在最终回复或展示型 Artifact 中直接展示以下两张高清预览图**（同时列出完整绝对路径）：
 
-1. **终局规划全景图**：运行 `smp render planned.json --mode showcase --sheet master --out <地图目录>/masterplan-overview.png` 生成，并在汇报中直接展示该图；
-2. **起步区施工详图**：针对起步核心区坐标范围运行 `smp review planned.json --region <x1,y1,x2,y2> --out <地图目录>/starter-detail.png` 生成放大施工图，并在汇报中直接展示该图（如有复杂立交枢纽，可额外附 1 张枢纽放大图）。
+1. **终局规划全景图**：运行 `smp render planned.json --mode showcase --sheet masterplan --out <地图目录>/masterplan-overview.png` 生成，并在汇报中直接展示该图；
+2. **起步区施工详图**：针对起步核心区坐标范围运行 `smp render-review planned.json --view crop --region <x1,y1,x2,y2> --size 2048 --out <地图目录>/starter-detail.png` 生成放大施工图，并在汇报中直接展示该图（如有复杂立交枢纽，可额外附 1 张枢纽放大图）。
+
+## 8. 交付复盘、改进建议与一键分享到官网
+
+每次完成规划并展示全景图与起步区详图后，**不要直接草草结束对话**，必须主动用自然口语向玩家做一次收尾互动，涵盖以下三点：
+
+1. **询问满意度并给出 2–3 个具体改进或重规划方向**：
+   - 结合这张地图的真实地形、主导风向与刚刚落地的布局，提出 2–3 个有差异化的后续方向供玩家挑选（例如：「强化轨交 TOD 与有轨电车、压缩主城高速立交占地」「把港口/工业货流彻底外移绕城、实现主城零货车穿行」「改做顺应山水的低密生态组团或高密格网大都会」「按开荒预算进一步压缩 1 期起步规模」）。
+   - 如果玩家选了某个方向或提出修改意见，优先用 `smp patch` 或重跑对应阶段快速迭代，不必从零返工。
+2. **主动询问是否一键分享到天际线规划器官网（`https://skylines.lingxiaotian.com`）**：
+   - 告诉玩家：如果对这版方案满意，可以直接通过命令行一键分享到官网方案广场；发布后不仅会生成一个可发给朋友、发 B 站或小黑盒的 **3D 互动白模分享链接**，其他玩家也能在游戏伴侣 Mod 里按地图名直接搜到并贴地加载。
+   - 若玩家只想自己多设备保存不想公开，也可以加 `--draft` 存到个人云端私有方案。
+3. **玩家同意分享时的标准执行流程（`smp login` + `smp publish`）**：
+   - 先运行 `smp whoami` 检查本机是否已登录官网。
+   - **未登录时**：明确引导玩家去官网注册/登录（首次会自动注册浮游账号，10 秒完成），直接执行 `smp login` 拉起浏览器一键授权（远程无图形终端可改用 `smp login --no-browser` 打印链接并用 `--code` 完成）。
+   - **已登录时**：与玩家简短确认标题、简介和规划风格后，直接执行：
+     ```sh
+     smp publish <地图目录>/<slug>.smp.json --title "<方案标题>" --summary "<一句话规划思路>"
+     # 若玩家只想私有云端保存：在末尾追加 --draft
+     ```
+   - 发布成功后，把命令行返回的官网 3D 展示链接（`https://skylines.lingxiaotian.com/#/showcase/<id>`）直接发给玩家；若网络或终端环境不便使用命令行登录，可提示玩家直接打开 `https://skylines.lingxiaotian.com`，拖入生成的 `*.smp.json` 到工作台后点击右上角「发布」。
+
+### 官方平台与配套资源
+
+- **天际线规划器官网（3D 白模预览 / 方案广场 / 云端保存）**：`https://skylines.lingxiaotian.com`
+- **天际线 2 伴侣 Mod（Paradox Mods 即将上架，源码与安装脚本）**：`https://github.com/legeling/skylines-map-kit/tree/main/mods/cs2-companion`
+- **开源工具仓（CLI / Skill / Mod 源码）**：`https://github.com/legeling/skylines-map-kit`
+- **玩家交流 QQ 群**：`1106800681`（「别问，问就是在修路」）
 
 ### 统一工作目录与清理说明
 

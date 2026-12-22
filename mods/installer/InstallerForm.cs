@@ -299,17 +299,26 @@ namespace SkylinesMapPlanner.Installer
             {
                 if (cs1.GameDataDetected || cs2.GameDataDetected)
                 {
-                    cs1Check.Checked = cs1.GameDataDetected;
+                    // 已通过 Steam 创意工坊订阅 CS1 时默认取消勾选本地安装，避免双份冲突。
+                    cs1Check.Checked = cs1.GameDataDetected && !cs1.WorkshopInstalled;
                     cs2Check.Checked = cs2.GameDataDetected;
                 }
                 else
                 {
                     // 两代数据目录都还没生成时默认全选，方便玩家提前预装。
-                    cs1Check.Checked = true;
+                    cs1Check.Checked = !cs1.WorkshopInstalled;
                     cs2Check.Checked = true;
                 }
 
                 AppendLog("就绪：已检测本机游戏与已安装 Mod 版本。无网络时也可直接离线安装 v" + ModInstallerCore.Version + "。");
+                if (cs1.WorkshopInstalled && cs1.ModInstalled)
+                {
+                    AppendLog("警告：检测到 CS1 同时存在 Steam 创意工坊版与本地目录副本，建议勾选 CS1 后点「卸载选中」清理本地副本，避免双份加载冲突。");
+                }
+                else if (cs1.WorkshopInstalled)
+                {
+                    AppendLog("提示：CS1 已通过 Steam 创意工坊订阅（ID " + ModInstallerCore.Cs1WorkshopItemId + "），将由 Steam 自动更新，无需再安装本地副本。");
+                }
             }
         }
 
@@ -321,6 +330,40 @@ namespace SkylinesMapPlanner.Installer
             if (latestRelease != null && ReleaseUpdater.CompareVersions(latestRelease.VersionText, latestAvailable) > 0)
             {
                 latestAvailable = latestRelease.VersionText;
+            }
+
+            if (status.WorkshopInstalled && status.ModInstalled)
+            {
+                string workshopVer = status.WorkshopVersion;
+                if (string.IsNullOrEmpty(workshopVer))
+                {
+                    workshopVer = "?";
+                }
+                string localVer = status.InstalledVersion;
+                if (string.IsNullOrEmpty(localVer))
+                {
+                    localVer = "?";
+                }
+                statusLabel.Text = "双份冲突：工坊 v" + workshopVer + " + 本地 v" + localVer;
+                statusLabel.ForeColor = Color.FromArgb(194, 65, 12);
+                pathLabel.Text = "建议点「卸载选中」清理本地副本：" + status.ModDir;
+                return;
+            }
+
+            if (status.WorkshopInstalled)
+            {
+                string workshopVer = status.WorkshopVersion;
+                if (string.IsNullOrEmpty(workshopVer))
+                {
+                    statusLabel.Text = "已订阅 Steam 创意工坊（自动更新）";
+                }
+                else
+                {
+                    statusLabel.Text = "已订阅创意工坊 v" + workshopVer + "（自动更新）";
+                }
+                statusLabel.ForeColor = Color.FromArgb(16, 124, 65);
+                pathLabel.Text = "Steam 创意工坊：" + status.WorkshopDllPath;
+                return;
             }
 
             if (status.ModInstalled)
@@ -390,6 +433,28 @@ namespace SkylinesMapPlanner.Installer
             {
                 MessageBox.Show(this, "请至少勾选一款游戏（CS1 或 CS2）。", "提示", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
+            }
+
+            // 防止玩家在已订阅 CS1 Steam 创意工坊的情况下无意装出第二份本地副本。
+            if (targets.Contains(GameTarget.Cs1))
+            {
+                GameInstallStatus cs1Status = ModInstallerCore.Inspect(GameTarget.Cs1, null);
+                if (cs1Status.WorkshopInstalled)
+                {
+                    DialogResult confirm = MessageBox.Show(
+                        this,
+                        "检测到你已经通过 Steam 创意工坊订阅了天际线规划器（ID "
+                            + ModInstallerCore.Cs1WorkshopItemId
+                            + "）。\n\n再安装本地目录副本会导致游戏同时加载两份 Mod，建议直接由 Steam 自动更新。\n确定仍要安装本地副本吗？",
+                        "检测到已订阅创意工坊",
+                        MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning,
+                        MessageBoxDefaultButton.Button2);
+                    if (confirm != DialogResult.Yes)
+                    {
+                        return;
+                    }
+                }
             }
 
             SetBusy(true);

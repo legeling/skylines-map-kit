@@ -806,7 +806,7 @@ namespace SkylinesMapPlanner.CS2
         internal PlannerLocale(CompanionSettings settings, bool chinese)
         {
             string brand = new PlannerText(PlannerText.ChineseName, PlannerText.EnglishName).Get(chinese);
-            entries[settings.GetSettingsLocaleID()] = brand;
+            entries[settings.GetSettingsLocaleID()] = brand + " v" + PlannerText.ModVersion();
             entries[settings.GetBindingMapLocaleID()] = brand;
             if (chinese)
             {

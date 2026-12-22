@@ -2,13 +2,41 @@
 
 $Repo = "legeling/skylines-map-kit"
 $ModFolder = "SkylinesMapPlanner"
+$Cs1WorkshopAppId = "255710"
+$Cs1WorkshopItemId = "3861079348"
 $TargetGame = if ($env:SMP_MOD_GAME) { $env:SMP_MOD_GAME.ToLowerInvariant() } else { "auto" }
 $IsUninstall = $env:SMP_MOD_UNINSTALL -eq "1" -or $env:SMP_MOD_UNINSTALL -eq "true"
+$ForceLocal = $env:SMP_MOD_FORCE -eq "1" -or $env:SMP_MOD_FORCE -eq "true"
 
 $Cs1UserDir = Join-Path $env:LOCALAPPDATA "Colossal Order\Cities_Skylines"
 $Cs1ModsRoot = Join-Path $Cs1UserDir "Addons\Mods"
 $Cs2UserDir = Join-Path $env:USERPROFILE "AppData\LocalLow\Colossal Order\Cities Skylines II"
 $Cs2ModsRoot = Join-Path $Cs2UserDir "Mods"
+
+function Find-Cs1WorkshopDll {
+  $Roots = @()
+  $RegSteam = (Get-ItemProperty -Path "HKCU:\Software\Valve\Steam" -ErrorAction SilentlyContinue).SteamPath
+  if ($RegSteam) { $Roots += ($RegSteam -replace "/", "\") }
+  $DefaultSteam = Join-Path ${env:ProgramFiles(x86)} "Steam"
+  if ($DefaultSteam -and (Test-Path $DefaultSteam)) { $Roots += $DefaultSteam }
+
+  $AllRoots = @($Roots)
+  foreach ($Root in ($Roots | Select-Object -Unique)) {
+    $Vdf = Join-Path $Root "steamapps\libraryfolders.vdf"
+    if (Test-Path $Vdf) {
+      $Matches = [regex]::Matches((Get-Content $Vdf -Raw), '"path"\s+"([^"]+)"')
+      foreach ($Match in $Matches) {
+        $AllRoots += ($Match.Groups[1].Value -replace "\\\\", "\")
+      }
+    }
+  }
+
+  foreach ($Lib in ($AllRoots | Select-Object -Unique)) {
+    $Candidate = Join-Path $Lib "steamapps\workshop\content\$Cs1WorkshopAppId\$Cs1WorkshopItemId\SkylinesMapPlanner.dll"
+    if (Test-Path $Candidate) { return $Candidate }
+  }
+  return $null
+}
 
 function Resolve-Targets {
   if ($TargetGame -eq "cs1") { return @("cs1") }
@@ -47,6 +75,19 @@ function Install-SingleMod {
       Write-Host "[SKIP] $Label mod not installed at $TargetDir"
     }
     return
+  }
+
+  if ($Game -eq "cs1" -and -not $ForceLocal) {
+    $WorkshopDll = Find-Cs1WorkshopDll
+    if ($WorkshopDll) {
+      Write-Host "[SKIP] CS1 Steam Workshop subscription detected ($WorkshopDll)." -ForegroundColor Yellow
+      Write-Host "       Steam manages updates automatically; skipping local copy to avoid duplicate loading." -ForegroundColor Yellow
+      if (Test-Path $TargetDir) {
+        Write-Host "       Duplicate local folder also exists at $TargetDir." -ForegroundColor Yellow
+        Write-Host '       Run: $env:SMP_MOD_GAME="cs1"; $env:SMP_MOD_UNINSTALL="1"; irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex' -ForegroundColor Yellow
+      }
+      return
+    }
   }
 
   $Url = "https://github.com/$Repo/releases/latest/download/$Asset"

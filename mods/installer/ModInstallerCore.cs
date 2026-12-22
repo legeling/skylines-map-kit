@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
 
 namespace SkylinesMapPlanner.Installer
 {
@@ -13,7 +16,7 @@ namespace SkylinesMapPlanner.Installer
         Cs2
     }
 
-    /// <summary>描述单款游戏的本地目录检测结果、当前已装版本与路径。</summary>
+    /// <summary>描述单款游戏的本地目录检测结果、创意工坊订阅状态与当前已装版本。</summary>
     internal sealed class GameInstallStatus
     {
         public GameTarget Target;
@@ -24,6 +27,9 @@ namespace SkylinesMapPlanner.Installer
         public bool GameDataDetected;
         public bool ModInstalled;
         public string InstalledVersion;
+        public bool WorkshopInstalled;
+        public string WorkshopDllPath;
+        public string WorkshopVersion;
     }
 
     /// <summary>描述一次安装、在线更新或卸载操作的执行结果。</summary>
@@ -43,19 +49,28 @@ namespace SkylinesMapPlanner.Installer
     /// </summary>
     internal static class ModInstallerCore
     {
-        internal const string Version = "1.0.0";
         internal const string ModFolderName = "SkylinesMapPlanner";
         internal const string ModDllName = "SkylinesMapPlanner.dll";
         internal const string ModReadmeName = "README.txt";
         internal const string WebsiteUrl = "https://skylines.lingxiaotian.com";
         internal const string RepoUrl = "https://github.com/legeling/skylines-map-kit";
+        internal const string Cs1WorkshopAppId = "255710";
+        internal const string Cs1WorkshopItemId = "3861079348";
+        internal const string Cs1WorkshopUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348";
 
+        private const string FallbackVersion = "1.0.1";
+        private const string SteamRegistrySubKey = @"Software\Valve\Steam";
+        private const string SteamPathValueName = "SteamPath";
         private const string Cs1ResourceName = "SkylinesMapPlanner.Installer.Payloads.cs1.SkylinesMapPlanner.dll";
         private const string Cs2ResourceName = "SkylinesMapPlanner.Installer.Payloads.cs2.SkylinesMapPlanner.dll";
         private const string TempSuffix = ".tmp";
         private const string BackupSuffix = ".bak";
+        private static readonly Regex LibraryPathRegex = new Regex("\"path\"\\s+\"([^\"]+)\"", RegexOptions.Compiled);
 
-        /// <summary>检测指定游戏的本地用户目录、Mod 安装状态以及已安装 DLL 的真实版本号。</summary>
+        /// <summary>与 Directory.Build.props 保持一致的当前安装器内置版本号。</summary>
+        internal static readonly string Version = ReadSelfVersion();
+
+        /// <summary>检测指定游戏的本地用户目录、创意工坊订阅状态与已安装 DLL 的真实版本号。</summary>
         internal static GameInstallStatus Inspect(GameTarget target, string customUserDataDir)
         {
             string userDataDir = ResolveUserDataDir(target, customUserDataDir);
@@ -71,7 +86,149 @@ namespace SkylinesMapPlanner.Installer
             status.GameDataDetected = Directory.Exists(userDataDir);
             status.ModInstalled = File.Exists(dllPath);
             status.InstalledVersion = ReadInstalledVersion(dllPath);
+
+            // 仅在检查真实本机环境时扫描 Steam 创意工坊，避免影响自定义隔离目录测试。
+            if (target == GameTarget.Cs1 && string.IsNullOrEmpty(customUserDataDir))
+            {
+                string workshopDll = FindCs1WorkshopDll();
+                if (!string.IsNullOrEmpty(workshopDll))
+                {
+                    status.WorkshopInstalled = true;
+                    status.WorkshopDllPath = workshopDll;
+                    status.WorkshopVersion = ReadInstalledVersion(workshopDll);
+                }
+            }
             return status;
+        }
+
+        /// <summary>在所有已配置的 Steam 游戏库中查找是否已订阅 CS1 创意工坊版天际线规划器。</summary>
+        internal static string FindCs1WorkshopDll()
+        {
+            List<string> libraries = CollectSteamLibraryRoots();
+            for (int i = 0; i < libraries.Count; i++)
+            {
+                string candidate = Path.Combine(
+                    Path.Combine(
+                        Path.Combine(
+                            Path.Combine(
+                                Path.Combine(libraries[i], "steamapps"),
+                                "workshop"),
+                            "content"),
+                        Cs1WorkshopAppId),
+                    Cs1WorkshopItemId);
+                string dllPath = Path.Combine(candidate, ModDllName);
+                if (File.Exists(dllPath))
+                {
+                    return dllPath;
+                }
+            }
+            return "";
+        }
+
+        private static List<string> CollectSteamLibraryRoots()
+        {
+            var roots = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            string regSteam = ReadSteamPathFromRegistry();
+            AddUniqueDirectory(roots, seen, regSteam);
+
+            string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            if (!string.IsNullOrEmpty(programFilesX86))
+            {
+                AddUniqueDirectory(roots, seen, Path.Combine(programFilesX86, "Steam"));
+            }
+
+            // 读取 libraryfolders.vdf 识别安装在 D:/E:/F: 等其他盘符的 Steam 创意工坊库。
+            int baseCount = roots.Count;
+            for (int i = 0; i < baseCount; i++)
+            {
+                string vdfPath = Path.Combine(Path.Combine(roots[i], "steamapps"), "libraryfolders.vdf");
+                if (!File.Exists(vdfPath))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    string content = File.ReadAllText(vdfPath, Encoding.UTF8);
+                    MatchCollection matches = LibraryPathRegex.Matches(content);
+                    for (int m = 0; m < matches.Count; m++)
+                    {
+                        string raw = matches[m].Groups[1].Value.Replace("\\\\", "\\");
+                        AddUniqueDirectory(roots, seen, raw);
+                    }
+                }
+                catch
+                {
+                    // 读取单个 Steam 库清单失败时忽略，继续检查其余目录。
+                }
+            }
+
+            return roots;
+        }
+
+        private static string ReadSteamPathFromRegistry()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SteamRegistrySubKey))
+                {
+                    if (key == null)
+                    {
+                        return "";
+                    }
+                    object value = key.GetValue(SteamPathValueName);
+                    if (value == null)
+                    {
+                        return "";
+                    }
+                    return value.ToString().Replace('/', '\\');
+                }
+            }
+            catch
+            {
+                return "";
+            }
+        }
+
+        private static void AddUniqueDirectory(List<string> list, HashSet<string> seen, string path)
+        {
+            if (string.IsNullOrEmpty(path))
+            {
+                return;
+            }
+            string trimmed = path.Trim();
+            if (trimmed.Length == 0 || !Directory.Exists(trimmed))
+            {
+                return;
+            }
+            if (seen.Add(trimmed))
+            {
+                list.Add(trimmed);
+            }
+        }
+
+        private static string ReadSelfVersion()
+        {
+            try
+            {
+                Version version = Assembly.GetExecutingAssembly().GetName().Version;
+                if (version != null)
+                {
+                    int build = version.Build;
+                    if (build < 0)
+                    {
+                        build = 0;
+                    }
+                    return version.Major + "." + version.Minor + "." + build;
+                }
+            }
+            catch
+            {
+                // 回退到默认版本号。
+            }
+            return FallbackVersion;
         }
 
         /// <summary>返回指定游戏代际的中文显示名称。</summary>

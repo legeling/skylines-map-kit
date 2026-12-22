@@ -12,6 +12,7 @@ namespace SkylinesMapPlanner.CS1
     public sealed class CompanionLoading : LoadingExtensionBase
     {
         internal const string Prefix = "[SkylinesMapPlanner] ";
+        private const string HostObjectName = "SkylinesMapPlanner";
         internal static PlannerLauncherButton Launcher { get; private set; }
         internal static PlanManagerPanel Panel { get; private set; }
         private OverlayRenderManager renderer;
@@ -33,7 +34,18 @@ namespace SkylinesMapPlanner.CS1
         public override void OnLevelLoaded(LoadMode mode)
         {
             OnLevelUnloading();
-            Debug.Log(Prefix + "关卡加载 " + mode);
+            // 跨程序集检测：若同时启用了创意工坊版与本地目录版，只允许先挂载的一份接管 UI 与渲染。
+            if (GameObject.Find(HostObjectName) != null)
+            {
+                int loadedCopies = PlannerText.CountLoadedModAssemblies();
+                if (loadedCopies < 2)
+                {
+                    loadedCopies = 2;
+                }
+                Debug.LogWarning(Prefix + PlannerText.DuplicateInstallWarning(loadedCopies).Get(Cs1Locale.Chinese));
+                return;
+            }
+            Debug.Log(Prefix + "v" + PlannerText.ModVersion() + " 关卡加载 " + mode);
             try
             {
                 string city = Cs1MapExporter.CurrentName();
@@ -52,7 +64,7 @@ namespace SkylinesMapPlanner.CS1
                 Panel.Initialize(session, Launcher);
                 Debug.Log(Prefix + "原生面板初始化完成");
 
-                host = new GameObject("SkylinesMapPlanner");
+                host = new GameObject(HostObjectName);
                 renderer = host.AddComponent<OverlayRenderManager>();
                 renderer.Attach(session, Panel);
             }

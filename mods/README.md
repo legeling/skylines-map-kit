@@ -12,9 +12,12 @@
 2. **按当前地图智能筛选与官网广场直连**：内置官网地址（`https://skylines.lingxiaotian.com`），免手输网址，自动按当前地图匹配本地规划与线上方案并一键下载；支持「只看当前地图 / 显示全部地图」切换，并提供「打开官网」直达按钮。
 3. **分层清晰渲染与快捷控制**：高架桥（双侧白护栏 + 桥墩刻度）、地面实带与地下隧道（虚线 + 洞口端杠）严格按「地下 → 地面 → 高架」层级叠加；分区采用细边 + 45° 内斜线增强可读性；支持 4 档高程过滤（全层 / 地下 / 地面 / 高架）与 4 组场景快切。
 
-## 快速安装（无需等创意工坊上架）
+## 安装方式
 
-- **Windows 轻量 Mod 管理器（推荐，单文件 EXE）**：下载 [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)，双击自动检测本机 CS1/CS2 及已装版本，支持检查 GitHub 最新版本、一键在线更新、离线兜底安装与卸载（源码位于 `mods/installer/`）。
+- **官方订阅（推荐，自动更新）**：
+  - **CS1**：直接在 [Steam 创意工坊（ID 3861079348）](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348) 订阅启用。
+  - **CS2**：Paradox Mods 即将上架，上架前可使用下方 Windows 安装器或脚本。
+- **Windows 轻量 Mod 管理器（单文件 EXE，适合 CS2 或离线安装）**：下载 [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)，自动识别本机 CS1/CS2 版本与 Steam 创意工坊订阅状态（防止双份重复安装），支持检查 GitHub 最新版本、一键在线更新、离线兜底安装与卸载（源码位于 `mods/installer/`）。
 - **Windows PowerShell 一行安装**：
   ```powershell
   irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex
@@ -24,11 +27,14 @@
   curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.sh | sh
   ```
 
+> **版本号管理与防冲突**：所有 C# 工程与安装包统一继承 `mods/Directory.Build.props` 中的 `<Version>` 单一真源，已发布版本号不再原地覆盖，后续迭代按 `v1.0.1`、`v1.1.0` 递进；游戏内 Mod 与安装器均内置双渠道重复加载保护。
+
 ## 目录结构
 
-- `mods/installer/` — Windows 轻量 Mod 管理器（`net472` WinForms + CLI，支持 GitHub Releases 检查更新与在线拉取更新、内嵌 CS1/CS2 离线兜底 DLL、已装版本识别与安全卸载）。
-- `mods/SkylinesMapPlanner.Core/` — 两代共享纯 C# 7.3 核心库（零第三方 NuGet 依赖，兼容 `net35` 与 `net472`）：JSON 解析、16 位灰度 PNG 编码（纯 C# RFC 1951 无压缩 zlib 块，兼容 Mono 2.0）、标准 `project.json` 测绘导出、真 1:1 坐标与分层几何、悬停元素识别器、在线广场客户端与本地存储管理。
-- `mods/SkylinesMapPlanner.Core.Tests/` — xUnit 单元测试（120 项测试覆盖 16 位 PNG、水域掩膜、测绘导出、高程分层、悬停识别、地图匹配与存储安全）。
+- `mods/Directory.Build.props` — 统一版本号真源（Core、CS1、CS2、Installer 全部自动继承）。
+- `mods/installer/` — Windows 轻量 Mod 管理器（`net472` WinForms + CLI，支持 Steam 创意工坊防重复检测、GitHub Releases 检查更新与在线拉取更新、内嵌 CS1/CS2 离线兜底 DLL、已装版本识别与安全卸载）。
+- `mods/SkylinesMapPlanner.Core/` — 两代共享纯 C# 7.3 核心库（零第三方 NuGet 依赖，兼容 `net35` 与 `net472`）：JSON 解析、16 位灰度 PNG 编码、标准 `project.json` 测绘导出、真 1:1 坐标与分层几何、32×32 零 GC 空间索引与视口 LOD、悬停元素识别器、在线广场客户端与本地存储管理。
+- `mods/SkylinesMapPlanner.Core.Tests/` — xUnit 单元测试（145 项测试覆盖 16 位 PNG、水域掩膜、测绘导出、双语本地化、空间索引与零 GC 渲染性能、高程分层、悬停识别、地图匹配与存储安全）。
 - `mods/cs1-companion/` — CS1 游戏内 Mod（右下角常驻可拖动「规划图」按钮 + 纯原生 Colossal UI 面板 + 悬停元素提示条与图例卡 + 实机地图导出器 + 完整选项页，通过 Steam Workshop AppID `255710` 与 GitHub Release 分发）。
 - `mods/cs2-companion/` — CS2 游戏内 Mod（原生 `ModSetting` 选项页 + 实机地图导出器 + 贴地分层矢量渲染 + 快捷键绑定，通过 Paradox Mods 与 GitHub Release 分发）。
 
@@ -45,7 +51,7 @@
 ## 本地编译与测试
 
 ```bash
-# 运行 120 项核心单元测试
+# 运行 145 项核心单元测试
 dotnet test mods/SkylinesMapPlanner.Core.Tests -c Release
 ```
 
