@@ -12,7 +12,21 @@
 2. **按当前地图智能筛选与官网广场直连**：内置官网地址（`https://skylines.lingxiaotian.com`），免手输网址，自动按当前地图匹配本地规划与线上方案并一键下载；支持「只看当前地图 / 显示全部地图」切换，并提供「打开官网」直达按钮。
 3. **分层清晰渲染与快捷控制**：高架桥（双侧白护栏 + 桥墩刻度）、地面实带与地下隧道（虚线 + 洞口端杠）严格按「地下 → 地面 → 高架」层级叠加；分区采用细边 + 45° 内斜线增强可读性；支持 4 档高程过滤（全层 / 地下 / 地面 / 高架）与 4 组场景快切。
 
+## 快速安装（无需等创意工坊上架）
+
+- **Windows 双击图形安装器（推荐，227 KB 离线直装）**：下载 [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)，双击自动检测 CS1/CS2 并一键安装或卸载（源码位于 `mods/installer/`）。
+- **Windows PowerShell 一行安装**：
+  ```powershell
+  irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex
+  ```
+- **macOS / Linux 一行安装（CS1）**：
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.sh | sh
+  ```
+
 ## 目录结构
+
+- `mods/installer/` — Windows 离线图形一键安装器（`net472` WinForms + 静默 CLI，内嵌已编译的 CS1 / CS2 DLL，源码完全公开可自编译）。
 
 - `mods/SkylinesMapPlanner.Core/` — 两代共享纯 C# 7.3 核心库（零第三方 NuGet 依赖，兼容 `net35` 与 `net472`）：JSON 解析、16 位灰度 PNG 编码（纯 C# RFC 1951 无压缩 zlib 块，兼容 Mono 2.0）、标准 `project.json` 测绘导出、真 1:1 坐标与分层几何、悬停元素识别器、在线广场客户端与本地存储管理。
 - `mods/SkylinesMapPlanner.Core.Tests/` — xUnit 单元测试（120 项测试覆盖 16 位 PNG、水域掩膜、测绘导出、高程分层、悬停识别、地图匹配与存储安全）。

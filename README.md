@@ -20,9 +20,11 @@
 <p align="center">
   <a href="https://skylines.lingxiaotian.com">🌐 官网与图展广场</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">📦 下载 v1.0.0（Mod / CLI）</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">⚡ 下载 Mod 一键安装器（Windows EXE）</a>
   &nbsp;·&nbsp;
-  <a href="mods/README.md">🧩 CS1 / CS2 伴侣 Mod</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">📦 Release v1.0.0</a>
+  &nbsp;·&nbsp;
+  <a href="mods/README.md">🧩 伴侣 Mod 文档</a>
   &nbsp;·&nbsp;
   <a href="LICENSE">📄 MIT License</a>
 </p>
@@ -74,6 +76,32 @@
 | 划区网格与最大进深 | `1u = 8 m`，单侧最大 `4u = 32 m` | `1u = 8 m`，单侧最大 `6u = 48 m` |
 | 道路真实路幅 | 2 / 4 / 6 车道 `16 / 24 / 32 m`，单向高速 `8 / 12 / 16 / 20 m`，双向六车道高速 `36 m` | 同左 |
 | 伴侣 Mod 分发渠道 | Steam 创意工坊（AppID `255710`） / GitHub Release | Paradox Mods / GitHub Release |
+
+---
+
+## 一键安装伴侣 Mod（创意工坊上架前直接装好 CS1 / CS2）
+
+### 方式一：Windows 图形一键安装器（推荐，227 KB 离线直装）
+
+直接下载 **[SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)** 并双击运行：
+
+- 内置已编译好的 CS1 与 CS2 伴侣 Mod，**全程离线、免装运行库**（Windows 10 / 11 自带 `.NET Framework 4.8` 直接运行）；
+- 自动检测本机已安装的一代与二代目录，勾选后点击「一键安装 / 更新选中 Mod」即可完成，也支持一键卸载与打开官网；
+- 命令行玩家还支持静默参数：`--cs1`、`--cs2`、`--all`、`--uninstall`。
+
+### 方式二：一行命令自动安装（PowerShell / macOS / Linux）
+
+```powershell
+# Windows PowerShell（自动识别本机 CS1 / CS2 并安装；可用 $env:SMP_MOD_GAME="cs1"|"cs2"|"all" 指定）
+irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex
+```
+
+```sh
+# macOS / Linux（安装 CS1 伴侣 Mod）
+curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.sh | sh
+```
+
+> 也可以直接从 [GitHub Releases](https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0) 下载 `SkylinesMapPlanner-CS1-Mod.zip` / `SkylinesMapPlanner-CS2-Mod.zip` 手动解压。
 
 ---
 
@@ -140,9 +168,9 @@ smp render planned.json --mode calibration --size 4096 --out cs2-calibration.png
 
 ```text
 skylines-map-kit/
-├── mods/                     # CS1 & CS2 原生伴侣 Mod（纯 C# 7.3 Core / 120 项单测 / CS1 / CS2）
+├── mods/                     # CS1 & CS2 原生伴侣 Mod（Core / 120 项单测 / CS1 / CS2 / Windows EXE 安装器）
 ├── skills/                   # CS1 & CS2 独立 AI 规划技能包（npx skills add 入口）
-├── scripts/                  # install.sh / install.ps1 一键安装脚本
+├── scripts/                  # install-mods.{ps1,sh} 与 install.{ps1,sh} 一键安装脚本
 ├── src/
 │   ├── core/                 # 真 1:1 尺度、.cok 解包、街坊生成、审计、描红与展板渲染引擎
 │   ├── cli/                  # smp 命令行入口、游戏目录交互与免 Node 二进制打包脚本

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <Version>1.0.0</Version>
+    <AssemblyName>SkylinesMapPlanner-Mod-Installer</AssemblyName>
+    <RootNamespace>SkylinesMapPlanner.Installer</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
+    <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
+    <ApplicationHighDpiMode>SystemAware</ApplicationHighDpiMode>
+    <CS1_DLL Condition="'$(CS1_DLL)' == ''">..\cs1-companion\bin\Release\net35\SkylinesMapPlanner.dll</CS1_DLL>
+    <CS2_DLL Condition="'$(CS2_DLL)' == ''">..\cs2-companion\bin\Release\net472\SkylinesMapPlanner.dll</CS2_DLL>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies.net472" Version="1.0.3" PrivateAssets="all" />
+    <EmbeddedResource Include="$(CS1_DLL)" LogicalName="SkylinesMapPlanner.Installer.Payloads.cs1.SkylinesMapPlanner.dll" Condition="Exists('$(CS1_DLL)')" />
+    <EmbeddedResource Include="$(CS2_DLL)" LogicalName="SkylinesMapPlanner.Installer.Payloads.cs2.SkylinesMapPlanner.dll" Condition="Exists('$(CS2_DLL)')" />
+  </ItemGroup>
+  <Target Name="CheckPayloads" BeforeTargets="PrepareResources">
+    <Error Condition="!Exists('$(CS1_DLL)')" Text="Missing CS1 payload DLL at $(CS1_DLL). Build CS1 companion first or pass -p:CS1_DLL=..." />
+    <Error Condition="!Exists('$(CS2_DLL)')" Text="Missing CS2 payload DLL at $(CS2_DLL). Build CS2 companion first or pass -p:CS2_DLL=..." />
+  </Target>
+</Project>

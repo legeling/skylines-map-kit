@@ -12,7 +12,21 @@ This directory contains the native in-game companion mods, shared C# core librar
 2. **Active-Map Filtering & Built-in Online Showcase**: Automatically filters local plans to the active map (`Show All Maps` toggle available) and searches public builds directly on `https://skylines.lingxiaotian.com` with one-click download and an **Open Website** shortcut.
 3. **Elevation-Aware Overlay Rendering**: Distinct visual styles for elevated roads (white guardrails + pier ticks), ground roads (solid bands), and tunnels (dashed lines + portal bars) rendered in strict underground → ground → elevated order, paired with hatched zoning borders and elevation filters.
 
+## Quick Install (Before Workshop / Paradox Mods Approval)
+
+- **Windows Offline GUI Installer (Recommended, 227 KB)**: Download [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe) and double-click to auto-detect and install CS1 / CS2 mods (source in `mods/installer/`).
+- **Windows PowerShell One-Liner**:
+  ```powershell
+  irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex
+  ```
+- **macOS / Linux One-Liner (CS1)**:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.sh | sh
+  ```
+
 ## Directory Layout
+
+- `mods/installer/` — Standalone offline Windows WinForms + CLI installer (`net472`), embedding both compiled CS1 and CS2 DLLs.
 
 - `mods/SkylinesMapPlanner.Core/` — Shared pure C# 7.3 core library with zero third-party NuGet dependencies (compatible with `net35`/Mono 2.0 and `net472`): JSON parser, pure C# 16-bit PNG encoder, `project.json` exporter, 1:1 coordinate & curve math, elevation geometry, hover inspector, online gallery client, and storage manager.
 - `mods/SkylinesMapPlanner.Core.Tests/` — 120 xUnit tests covering 16-bit PNG encoding, water masks, map export deduplication, elevation filtering, hover inspection, active-map matching, and storage safety.

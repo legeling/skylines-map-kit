@@ -1,0 +1,268 @@
+using System;
+using System.IO;
+using System.Reflection;
+using System.Text;
+
+namespace SkylinesMapPlanner.Installer
+{
+    /// <summary>表示一款支持自动安装伴侣 Mod 的游戏代际。</summary>
+    internal enum GameTarget
+    {
+        Cs1,
+        Cs2
+    }
+
+    /// <summary>描述单款游戏的本地目录检测结果与当前安装状态。</summary>
+    internal sealed class GameInstallStatus
+    {
+        public GameTarget Target;
+        public string DisplayName;
+        public string UserDataDir;
+        public string ModDir;
+        public string DllPath;
+        public bool GameDataDetected;
+        public bool ModInstalled;
+    }
+
+    /// <summary>描述一次安装或卸载操作的执行结果。</summary>
+    internal sealed class InstallActionResult
+    {
+        public GameTarget Target;
+        public string DisplayName;
+        public bool Success;
+        public string TargetPath;
+        public string Message;
+    }
+
+    /// <summary>
+    /// 伴侣 Mod 离线安装核心逻辑：定位 CS1/CS2 本地 Mod 目录、原子写入内嵌 DLL 与清理卸载。
+    /// 不依赖任何外部网络，避免国内玩家安装时受 GitHub 网络波动影响。
+    /// </summary>
+    internal static class ModInstallerCore
+    {
+        internal const string Version = "1.0.0";
+        internal const string ModFolderName = "SkylinesMapPlanner";
+        internal const string ModDllName = "SkylinesMapPlanner.dll";
+        internal const string ModReadmeName = "README.txt";
+        internal const string WebsiteUrl = "https://skylines.lingxiaotian.com";
+        internal const string RepoUrl = "https://github.com/legeling/skylines-map-kit";
+
+        private const string Cs1ResourceName = "SkylinesMapPlanner.Installer.Payloads.cs1.SkylinesMapPlanner.dll";
+        private const string Cs2ResourceName = "SkylinesMapPlanner.Installer.Payloads.cs2.SkylinesMapPlanner.dll";
+        private const string TempSuffix = ".tmp";
+        private const string BackupSuffix = ".bak";
+
+        /// <summary>检测指定游戏的本地用户目录与伴侣 Mod 安装状态。</summary>
+        internal static GameInstallStatus Inspect(GameTarget target, string customUserDataDir)
+        {
+            string userDataDir = ResolveUserDataDir(target, customUserDataDir);
+            string modDir = ResolveModDir(target, userDataDir);
+            string dllPath = Path.Combine(modDir, ModDllName);
+
+            var status = new GameInstallStatus();
+            status.Target = target;
+            status.DisplayName = GetDisplayName(target);
+            status.UserDataDir = userDataDir;
+            status.ModDir = modDir;
+            status.DllPath = dllPath;
+            status.GameDataDetected = Directory.Exists(userDataDir);
+            status.ModInstalled = File.Exists(dllPath);
+            return status;
+        }
+
+        /// <summary>返回指定游戏代际的中文显示名称。</summary>
+        internal static string GetDisplayName(GameTarget target)
+        {
+            if (target == GameTarget.Cs1)
+            {
+                return "《城市：天际线》（CS1）";
+            }
+
+            return "《都市：天际线 II》（CS2）";
+        }
+
+        /// <summary>返回指定游戏代际的默认用户数据目录（支持测试时通过参数覆盖）。</summary>
+        internal static string ResolveUserDataDir(GameTarget target, string customUserDataDir)
+        {
+            if (!string.IsNullOrEmpty(customUserDataDir))
+            {
+                return Path.GetFullPath(customUserDataDir);
+            }
+
+            if (target == GameTarget.Cs1)
+            {
+                string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                return Path.Combine(Path.Combine(localAppData, "Colossal Order"), "Cities_Skylines");
+            }
+
+            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string localLow = Path.Combine(Path.Combine(userProfile, "AppData"), "LocalLow");
+            return Path.Combine(Path.Combine(localLow, "Colossal Order"), "Cities Skylines II");
+        }
+
+        /// <summary>返回对应游戏下的伴侣 Mod 独立安装目录，只操作本插件子目录。</summary>
+        internal static string ResolveModDir(GameTarget target, string userDataDir)
+        {
+            if (target == GameTarget.Cs1)
+            {
+                string addons = Path.Combine(userDataDir, "Addons");
+                string mods = Path.Combine(addons, "Mods");
+                return Path.Combine(mods, ModFolderName);
+            }
+
+            string cs2Mods = Path.Combine(userDataDir, "Mods");
+            return Path.Combine(cs2Mods, ModFolderName);
+        }
+
+        /// <summary>将内嵌的伴侣 Mod DLL 以临时文件原子替换的方式安装到指定游戏目录。</summary>
+        internal static InstallActionResult Install(GameTarget target, string customUserDataDir)
+        {
+            GameInstallStatus status = Inspect(target, customUserDataDir);
+            var result = new InstallActionResult();
+            result.Target = target;
+            result.DisplayName = status.DisplayName;
+            result.TargetPath = status.ModDir;
+
+            try
+            {
+                byte[] payload = ReadEmbeddedPayload(target);
+                Directory.CreateDirectory(status.ModDir);
+
+                WriteFileAtomically(status.DllPath, payload);
+
+                string readmePath = Path.Combine(status.ModDir, ModReadmeName);
+                byte[] readmeBytes = Encoding.UTF8.GetBytes(BuildReadme(target));
+                WriteFileAtomically(readmePath, readmeBytes);
+
+                result.Success = true;
+                result.Message = "安装成功：" + status.DllPath;
+                return result;
+            }
+            catch (IOException ex)
+            {
+                result.Success = false;
+                result.Message = "写入失败（请先关闭正在运行的游戏再重试）：" + ex.Message;
+                return result;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                result.Success = false;
+                result.Message = "目录权限不足，请检查杀毒软件拦截或尝试管理员运行：" + ex.Message;
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.Message = "安装失败：" + ex.Message;
+                return result;
+            }
+        }
+
+        /// <summary>卸载指定游戏下的伴侣 Mod（仅删除 SkylinesMapPlanner 子目录，不碰玩家规划文件）。</summary>
+        internal static InstallActionResult Uninstall(GameTarget target, string customUserDataDir)
+        {
+            GameInstallStatus status = Inspect(target, customUserDataDir);
+            var result = new InstallActionResult();
+            result.Target = target;
+            result.DisplayName = status.DisplayName;
+            result.TargetPath = status.ModDir;
+
+            try
+            {
+                if (!Directory.Exists(status.ModDir))
+                {
+                    result.Success = true;
+                    result.Message = "未检测到已安装的伴侣 Mod，无需卸载。";
+                    return result;
+                }
+
+                Directory.Delete(status.ModDir, true);
+                result.Success = true;
+                result.Message = "已卸载伴侣 Mod（你在「文档\\SkylinesMapPlanner」里的规划方案已完整保留）。";
+                return result;
+            }
+            catch (IOException ex)
+            {
+                result.Success = false;
+                result.Message = "卸载失败（请先关闭正在运行的游戏再重试）：" + ex.Message;
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.Message = "卸载失败：" + ex.Message;
+                return result;
+            }
+        }
+
+        /// <summary>从当前可执行文件内嵌资源读取对应代际的已编译 Mod DLL。</summary>
+        private static byte[] ReadEmbeddedPayload(GameTarget target)
+        {
+            string resourceName = Cs2ResourceName;
+            if (target == GameTarget.Cs1)
+            {
+                resourceName = Cs1ResourceName;
+            }
+
+            Assembly assembly = Assembly.GetExecutingAssembly();
+            using (Stream stream = assembly.GetManifestResourceStream(resourceName))
+            {
+                if (stream == null)
+                {
+                    throw new InvalidOperationException("安装包内缺少内嵌组件：" + resourceName);
+                }
+
+                using (var buffer = new MemoryStream())
+                {
+                    stream.CopyTo(buffer);
+                    return buffer.ToArray();
+                }
+            }
+        }
+
+        /// <summary>先写临时文件再替换目标文件，避免中途中断导致损坏的半截 DLL 留在游戏目录。</summary>
+        private static void WriteFileAtomically(string destinationPath, byte[] bytes)
+        {
+            string tempPath = destinationPath + TempSuffix;
+            string backupPath = destinationPath + BackupSuffix;
+
+            File.WriteAllBytes(tempPath, bytes);
+            if (File.Exists(destinationPath))
+            {
+                File.Replace(tempPath, destinationPath, backupPath, true);
+                if (File.Exists(backupPath))
+                {
+                    File.Delete(backupPath);
+                }
+                return;
+            }
+
+            File.Move(tempPath, destinationPath);
+        }
+
+        /// <summary>生成随 Mod 一同释放的中文使用提示文本。</summary>
+        private static string BuildReadme(GameTarget target)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("城市规划图 (Skylines Map Planner) — 伴侣 Mod v" + Version);
+            sb.AppendLine("官网与图展广场：" + WebsiteUrl);
+            sb.AppendLine("开源仓库：" + RepoUrl);
+            sb.AppendLine();
+
+            if (target == GameTarget.Cs1)
+            {
+                sb.AppendLine("【CS1 启用方式】");
+                sb.AppendLine("1. 启动《城市：天际线》，打开「内容管理器 -> 模组」，勾选启用「城市规划图 (Skylines Map Planner)」。");
+                sb.AppendLine("2. 进入存档后点击右下角「规划图」按钮即可导出地图、复制 AI 提示词或搜索在线规划。");
+                sb.AppendLine("3. 常用快捷键：Ctrl+Shift+M 开关面板，Ctrl+Shift+H 显隐叠图，Ctrl+Shift+0 切换全层/地下/地面/高架。");
+                return sb.ToString();
+            }
+
+            sb.AppendLine("【CS2 启用方式】");
+            sb.AppendLine("1. 启动《都市：天际线 II》，进入游戏后按 Esc 打开「选项 -> 城市规划图」。");
+            sb.AppendLine("2. 点击「导出地图并复制 AI 提示词」或直接按当前地图搜索官网公开规划。");
+            sb.AppendLine("3. 常用快捷键：Ctrl+Shift+M 显隐叠图，Ctrl+Shift+L 切换全层/地下/地面/高架，Ctrl+Shift+1~5 切换图层。");
+            return sb.ToString();
+        }
+    }
+}

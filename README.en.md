@@ -20,9 +20,11 @@
 <p align="center">
   <a href="https://skylines.lingxiaotian.com">🌐 Web Studio & Showcase</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">📦 Download v1.0.0 (Mods / CLI)</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">⚡ Mod Installer (Windows EXE)</a>
   &nbsp;·&nbsp;
-  <a href="mods/README.en.md">🧩 CS1 / CS2 Companion Mods</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">📦 Release v1.0.0</a>
+  &nbsp;·&nbsp;
+  <a href="mods/README.en.md">🧩 Companion Mods</a>
   &nbsp;·&nbsp;
   <a href="LICENSE">📄 MIT License</a>
 </p>
@@ -74,6 +76,33 @@ All geometry, road widths, interchange radii, fixed asset footprints, and in-gam
 | Zoning grid & max depth | `1u = 8 m`, max `4u = 32 m` per side | `1u = 8 m`, max `6u = 48 m` per side |
 | Physical road widths | 2 / 4 / 6-lane `16 / 24 / 32 m`; 1–4L 1-way highway `8 / 12 / 16 / 20 m`; 6L 2-way highway `36 m` | Same |
 | Companion Mod distribution | Steam Workshop (AppID `255710`) / GitHub Release | Paradox Mods / GitHub Release |
+
+---
+
+## One-Click Companion Mod Installation (CS1 & CS2)
+
+Install both companion mods right away without waiting for Steam Workshop or Paradox Mods approval:
+
+### Option 1: Windows GUI Installer (Recommended, 227 KB Offline EXE)
+
+Download **[SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)** and double-click to run:
+
+- Embeds both precompiled CS1 & CS2 companion DLLs (**100% offline**, zero extra runtime on Windows 10/11);
+- Auto-detects installed CS1 / CS2 user directories, supports one-click install/update/uninstall, plus silent CLI flags (`--cs1`, `--cs2`, `--all`, `--uninstall`).
+
+### Option 2: One-Line Shell Install
+
+```powershell
+# Windows PowerShell (auto-detects CS1/CS2; override via $env:SMP_MOD_GAME="cs1"|"cs2"|"all")
+irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex
+```
+
+```sh
+# macOS / Linux (installs CS1 companion mod)
+curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.sh | sh
+```
+
+> Manual ZIP archives (`SkylinesMapPlanner-CS1-Mod.zip` / `SkylinesMapPlanner-CS2-Mod.zip`) are also available on [GitHub Releases](https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0).
 
 ---
 
@@ -140,9 +169,9 @@ smp render planned.json --mode calibration --size 4096 --out cs2-calibration.png
 
 ```text
 skylines-map-kit/
-├── mods/                     # Native CS1 & CS2 Companion Mods (C# 7.3 Core / 120 tests / CS1 / CS2)
+├── mods/                     # Native CS1 & CS2 Companion Mods (Core / 120 tests / CS1 / CS2 / Windows EXE installer)
 ├── skills/                   # Dedicated CS1 & CS2 AI Agent Skills (`npx skills add`)
-├── scripts/                  # One-line install scripts (install.sh / install.ps1)
+├── scripts/                  # One-line install scripts (install-mods.{ps1,sh} & install.{ps1,sh})
 ├── src/
 │   ├── core/                 # 1:1 scale engine, .cok parser, street generator, auditor & renderers
 │   ├── cli/                  # `smp` CLI entrypoint, game I/O, and standalone binary bundler
