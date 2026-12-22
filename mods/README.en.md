@@ -1,8 +1,8 @@
-# Skylines Map Kit — Native Companion Mods
+# Skylines Map Planner — In-Game Mods
 
 [简体中文](README.md) | **English**
 
-This directory contains the native in-game companion mods, shared C# core library, and unit test suite for **Cities: Skylines (CS1, Steam Workshop)** and **Cities: Skylines II (CS2, Paradox Mods)**.
+This directory contains the native in-game mods, shared C# core library, unit test suite, and standalone Windows GUI installer for **Cities: Skylines (CS1, Steam Workshop)** and **Cities: Skylines II (CS2, Paradox Mods)**.
 
 ## 3-Step Workflow
 
@@ -27,11 +27,10 @@ This directory contains the native in-game companion mods, shared C# core librar
 ## Directory Layout
 
 - `mods/installer/` — Standalone offline Windows WinForms + CLI installer (`net472`), embedding both compiled CS1 and CS2 DLLs.
-
 - `mods/SkylinesMapPlanner.Core/` — Shared pure C# 7.3 core library with zero third-party NuGet dependencies (compatible with `net35`/Mono 2.0 and `net472`): JSON parser, pure C# 16-bit PNG encoder, `project.json` exporter, 1:1 coordinate & curve math, elevation geometry, hover inspector, online gallery client, and storage manager.
 - `mods/SkylinesMapPlanner.Core.Tests/` — 120 xUnit tests covering 16-bit PNG encoding, water masks, map export deduplication, elevation filtering, hover inspection, active-map matching, and storage safety.
-- `mods/cs1-companion/` — CS1 Companion Mod (bottom-right draggable launcher button, pure native Colossal UI panel, live hover element inspector & legend, real map exporter, Options page; distributed via Steam Workshop AppID `255710` & GitHub Releases).
-- `mods/cs2-companion/` — CS2 Companion Mod (native `ModSetting` Options UI, real map exporter, terrain-conforming vector overlay renderer, customizable keybinds; distributed via Paradox Mods & GitHub Releases).
+- `mods/cs1-companion/` — CS1 in-game mod (bottom-right draggable launcher button, pure native Colossal UI panel, live hover element inspector & legend, real map exporter, Options page; distributed via Steam Workshop AppID `255710` & GitHub Releases).
+- `mods/cs2-companion/` — CS2 in-game mod (native `ModSetting` Options UI, real map exporter, terrain-conforming vector overlay renderer, customizable keybinds; distributed via Paradox Mods & GitHub Releases).
 
 ## In-Game Controls
 
@@ -51,9 +50,9 @@ dotnet test mods/SkylinesMapPlanner.Core.Tests -c Release
 ```
 
 ```powershell
-# Build & install CS1 Companion Mod (Windows)
+# Build & install CS1 in-game mod (Windows)
 .\mods\cs1-companion\build-cs1.ps1
 
-# Build & install CS2 Companion Mod (Windows)
+# Build & install CS2 in-game mod (Windows)
 .\mods\cs2-companion\build-cs2.ps1
 ```

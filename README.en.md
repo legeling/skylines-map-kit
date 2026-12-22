@@ -1,10 +1,10 @@
 <p align="center">
   <a href="https://skylines.lingxiaotian.com">
-    <img src=".github/assets/banner.jpg" alt="Skylines Map Kit — True 1:1 City Planning Engine, AI Skills & Companion Mods" width="100%" />
+    <img src=".github/assets/banner.jpg" alt="Skylines Map Planner — True 1:1 City Planning Toolkit for CS1 & CS2" width="100%" />
   </a>
 </p>
 
-<h1 align="center">Skylines Map Kit</h1>
+<h1 align="center">Skylines Map Planner</h1>
 
 <p align="center">
   <a href="README.md">简体中文</a>
@@ -14,35 +14,35 @@
 
 <p align="center">
   <strong>True 1:1 Open-Source City Planning Toolkit for Cities: Skylines (CS1) & Cities: Skylines II (CS2)</strong><br />
-  In-Game Real Map Export · AI Masterplanning & Auditing · Native In-Game Overlay Mods · Web 3D Massing Studio
+  In-Game Real Map Export · AI Masterplanning & Auditing · Native In-Game Overlay Mod · Web 3D Massing Studio
 </p>
 
 <p align="center">
-  <a href="https://skylines.lingxiaotian.com">🌐 Web Studio & Showcase</a>
+  <a href="https://skylines.lingxiaotian.com">Web Studio & Showcase</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">⚡ Mod Installer (Windows EXE)</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">Mod Installer (Windows EXE)</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">📦 Release v1.0.0</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0">Release v1.0.0</a>
   &nbsp;·&nbsp;
-  <a href="mods/README.en.md">🧩 Companion Mods</a>
+  <a href="mods/README.en.md">In-Game Mod Docs</a>
   &nbsp;·&nbsp;
-  <a href="LICENSE">📄 MIT License</a>
+  <a href="LICENSE">MIT License</a>
 </p>
 
 ---
 
 ## Overview
 
-**Skylines Map Kit** provides an end-to-end, true 1:1 city planning workflow for **Cities: Skylines (CS1)** and **Cities: Skylines II (CS2)** — connecting **in-game terrain & road export → AI / web masterplanning → native terrain-conforming in-game construction guides**:
+This repository (`skylines-map-kit`) is the open-source toolkit behind **Skylines Map Planner** for **Cities: Skylines (CS1)** and **Cities: Skylines II (CS2)**. It connects **in-game terrain & road export → AI / web masterplanning → native terrain-conforming in-game construction guides** with zero external third-party mods required:
 
 | Module | Path | Responsibility |
 | --- | --- | --- |
-| **True 1:1 Engine & `smp` CLI** | `src/core/`, `src/cli/` | `.cok` unpacking, native highway/rail extraction, realistic street-grid generation, slope/waterway/clearance/footprint auditing, 4096 overlay & poster rendering, and zero-Node standalone binaries |
+| **True 1:1 Engine & `smp` CLI** | `src/core/`, `src/cli/` | `.cok` unpacking, native highway/rail extraction, realistic street-grid generation, slope/waterway/clearance/footprint auditing, high-res masterplan rendering, and zero-Node standalone binaries |
 | **Dedicated CS1 / CS2 AI Skills** | `skills/cs1-map-planner/`<br />`skills/cs2-map-planner/` | Game-specific planning skills tailored to CS1 and CS2 mechanics (pollution, wind, mixed-use zoning, shipping/fishing lanes, DLC districts) |
-| **Native CS1 / CS2 Companion Mods** | `mods/` | One-click in-game map export + universal AI prompt copy, built-in online showcase search matched to the active map, elevation-aware rendering (elevated / ground / tunnel), and hover inspection |
+| **Skylines Map Planner Mod** | `mods/` | Native CS1 & CS2 in-game mod with one-click map export + universal AI prompt copy, built-in online showcase search matched to the active map, elevation-aware rendering (elevated / ground / tunnel), and hover inspection |
 | **Open Exchange Protocol** | `src/protocol/` | `smp-bundle-v1.schema.json` interoperable plan and overlay contract |
 
-> **Web Studio & Community Showcase**: Visit **[https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)** to explore 3D white-box previews, 2D blueprints, masterplan sheets, and in-game overlay previews directly in your browser.
+> **Web Studio & Community Showcase**: Visit **[https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)** to explore 3D white-box previews, 2D blueprints, and masterplan sheets directly in your browser.
 
 ---
 
@@ -54,7 +54,7 @@ All exported maps and city plans are stored in one unified workspace under your 
 - **macOS / Linux**: `~/Documents/SkylinesMapPlanner/<cs1|cs2>/<mapId>/`
 
 1. **Export your active map in-game (or search online plans)**
-   - Install the companion mod for your game from [GitHub Releases](https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.0) (or Steam Workshop / Paradox Mods).
+   - Install **Skylines Map Planner Mod** via the Windows offline EXE installer or one-line command below (no need to wait for Steam Workshop / Paradox Mods).
    - Click **Export Map & Copy AI Prompt** (automatic content deduplication prevents duplicate files when terrain/roads haven't changed), or click **Search Online Plans** to match and download public builds from [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com).
 2. **Paste into any local AI agent, or open in the Web Studio**
    - Paste the copied universal prompt into your local AI coding assistant (Claude Code, Codex, Cursor, Antigravity, etc.). Even on a fresh machine, the prompt guides the agent to verify/install the Skill and zero-Node `smp` CLI, plan against your real `map.project.json`, run audits, and save the `.smp.json` plan back into the same map folder.
@@ -75,19 +75,19 @@ All geometry, road widths, interchange radii, fixed asset footprints, and in-gam
 | Map tiles | `9 × 9 = 81` tiles (`1,920 m` each) | `23 × 23 = 529` tiles (`623.30 m` each) |
 | Zoning grid & max depth | `1u = 8 m`, max `4u = 32 m` per side | `1u = 8 m`, max `6u = 48 m` per side |
 | Physical road widths | 2 / 4 / 6-lane `16 / 24 / 32 m`; 1–4L 1-way highway `8 / 12 / 16 / 20 m`; 6L 2-way highway `36 m` | Same |
-| Companion Mod distribution | Steam Workshop (AppID `255710`) / GitHub Release | Paradox Mods / GitHub Release |
+| In-Game Mod distribution | Steam Workshop (AppID `255710`) / GitHub Release | Paradox Mods / GitHub Release |
 
 ---
 
-## One-Click Companion Mod Installation (CS1 & CS2)
+## One-Click Mod Installation (CS1 & CS2)
 
-Install both companion mods right away without waiting for Steam Workshop or Paradox Mods approval:
+Install the native CS1 and CS2 mods right away without waiting for Steam Workshop or Paradox Mods approval:
 
 ### Option 1: Windows GUI Installer (Recommended, 227 KB Offline EXE)
 
 Download **[SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)** and double-click to run:
 
-- Embeds both precompiled CS1 & CS2 companion DLLs (**100% offline**, zero extra runtime on Windows 10/11);
+- Embeds both precompiled CS1 & CS2 mod DLLs (**100% offline**, zero extra runtime on Windows 10/11);
 - Auto-detects installed CS1 / CS2 user directories, supports one-click install/update/uninstall, plus silent CLI flags (`--cs1`, `--cs2`, `--all`, `--uninstall`).
 
 ### Option 2: One-Line Shell Install
@@ -98,7 +98,7 @@ irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/ins
 ```
 
 ```sh
-# macOS / Linux (installs CS1 companion mod)
+# macOS / Linux (installs CS1 in-game mod)
 curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.sh | sh
 ```
 
@@ -155,12 +155,11 @@ smp generate-districts skeleton.json --seeds seeds.json --out zoned.json
 smp generate-streets zoned.json --out planned.json
 smp audit-plan planned.json --mode masterplan --out audit.json
 
-# Push lightweight .smp.json into the unified Companion Mod workspace
+# Push lightweight .smp.json into the unified Skylines Map Planner workspace
 smp send-to-game planned.json
 
-# Optional: render 4096 construction overlay & calibration PNGs for third-party overlay mods
-smp render planned.json --mode cs2 --size 4096 --out cs2-overlay.png
-smp render planned.json --mode calibration --size 4096 --out cs2-calibration.png
+# Render high-resolution masterplan poster for review and sharing
+smp render planned.json --mode showcase --sheet master --out masterplan.png
 ```
 
 ---
@@ -169,7 +168,7 @@ smp render planned.json --mode calibration --size 4096 --out cs2-calibration.png
 
 ```text
 skylines-map-kit/
-├── mods/                     # Native CS1 & CS2 Companion Mods (Core / 120 tests / CS1 / CS2 / Windows EXE installer)
+├── mods/                     # Native CS1 & CS2 Game Mods (Core / 120 tests / CS1 / CS2 / Windows EXE installer)
 ├── skills/                   # Dedicated CS1 & CS2 AI Agent Skills (`npx skills add`)
 ├── scripts/                  # One-line install scripts (install-mods.{ps1,sh} & install.{ps1,sh})
 ├── src/
@@ -183,7 +182,7 @@ skylines-map-kit/
 └── README.en.md              # English documentation
 ```
 
-For building, installing, and publishing the CS1 & CS2 Companion Mods, see [mods/README.en.md](mods/README.en.md).
+For building, installing, and publishing the CS1 & CS2 in-game mods, see [mods/README.en.md](mods/README.en.md).
 
 ---
 

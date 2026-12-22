@@ -30,7 +30,7 @@ namespace SkylinesMapPlanner.CS1
             PlanManagerPanel.Style(this);
             buttonsMask = UIMouseButton.Left | UIMouseButton.Right;
             size = new Vector2(ButtonWidth, ButtonHeight);
-            tooltip = "左键打开城市规划图面板，右键一键隐藏/显示地面线条，拖拽可移动位置";
+            tooltip = "左键打开天际线规划器面板，右键一键隐藏/显示地面线条，拖拽可移动位置";
             initialized = true;
             Restore();
             SetShown(SkylinesMapPlannerMod.ShowLauncher);

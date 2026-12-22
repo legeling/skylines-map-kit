@@ -9,7 +9,7 @@ using System.Windows.Forms;
 namespace SkylinesMapPlanner.Installer
 {
     /// <summary>
-    /// 极简中文 Windows 图形安装界面：自动识别本机 CS1/CS2，一键离线安装或卸载伴侣 Mod。
+    /// 极简中文 Windows 图形安装界面：自动识别本机 CS1/CS2，一键离线安装或卸载天际线规划器 Mod。
     /// </summary>
     internal sealed class InstallerForm : Form
     {
@@ -31,7 +31,7 @@ namespace SkylinesMapPlanner.Installer
 
         internal InstallerForm()
         {
-            Text = "城市规划图 · 伴侣 Mod 一键安装器 v" + ModInstallerCore.Version;
+            Text = "天际线规划器 · Mod 一键安装器 v" + ModInstallerCore.Version;
             ClientSize = new Size(FormWidth, FormHeight);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
@@ -40,7 +40,7 @@ namespace SkylinesMapPlanner.Installer
             Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Regular);
 
             var titleLabel = new Label();
-            titleLabel.Text = "Skylines Map Planner 伴侣 Mod 一键安装器";
+            titleLabel.Text = "天际线规划器 · Mod 一键安装器";
             titleLabel.Font = new Font("Microsoft YaHei UI", 13.5f, FontStyle.Bold);
             titleLabel.ForeColor = Color.FromArgb(15, 23, 42);
             titleLabel.AutoSize = true;
@@ -48,7 +48,7 @@ namespace SkylinesMapPlanner.Installer
             Controls.Add(titleLabel);
 
             var subtitleLabel = new Label();
-            subtitleLabel.Text = "离线内置 v" + ModInstallerCore.Version + " 正式版组件，无需命令行，创意工坊上架前可一键装好 CS1 / CS2 伴侣 Mod。";
+            subtitleLabel.Text = "离线内置 v" + ModInstallerCore.Version + " 正式版组件，无需命令行，创意工坊上架前可一键装好 CS1 / CS2 游戏内 Mod。";
             subtitleLabel.ForeColor = Color.FromArgb(71, 85, 105);
             subtitleLabel.AutoSize = true;
             subtitleLabel.Location = new Point(PaddingPx, 48);
@@ -249,8 +249,8 @@ namespace SkylinesMapPlanner.Installer
             if (allOk)
             {
                 summary.AppendLine();
-                summary.AppendLine("CS1 请在「内容管理器 -> 模组」勾选启用后进图点右下角「规划图」；");
-                summary.AppendLine("CS2 启动后按 Esc 打开「选项 -> 城市规划图」即可使用。");
+                summary.AppendLine("CS1 请在「内容管理器 -> 模组」勾选启用「天际线规划器」，进图点右下角「规划图」；");
+                summary.AppendLine("CS2 启动后按 Esc 打开「选项 -> 天际线规划器」即可使用。");
                 MessageBox.Show(this, summary.ToString(), "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }

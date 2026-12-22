@@ -23,7 +23,7 @@ namespace SkylinesMapPlanner.CS1
         internal static bool ShowGrid { get { return PlayerPrefs.GetInt(GridKey, Disabled) != 0; } }
         internal static float Opacity { get { return PlayerPrefs.GetFloat(OpacityKey, LayerVisibility.DefaultOpacity); } }
 
-        public string Name { get { return "城市规划图 (Skylines Map Planner)"; } }
+        public string Name { get { return "天际线规划器 (Skylines Map Planner)"; } }
         public string Description
         {
             get { return "点击右下角“规划图”导出地图并复制 AI 提示词，选择本机或在线规划。Ctrl+Shift+M 开关面板，Ctrl+Shift+H 显隐线条。"; }

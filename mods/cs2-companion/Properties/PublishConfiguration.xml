@@ -1,6 +1,6 @@
 <Publish>
   <ModId Value="" />
-  <DisplayName Value="城市规划图 (Skylines Map Planner)" />
+  <DisplayName Value="天际线规划器 (Skylines Map Planner)" />
   <ShortDescription Value="在地形上按真实尺寸显示道路、分区与轨交规划图，支持快捷键一键显隐和分图层切换。" />
   <LongDescription>
 按 1:1 真实路幅和地格大小，在地面上对照规划施工。

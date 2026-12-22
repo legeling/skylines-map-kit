@@ -5,7 +5,7 @@ using System.Text;
 
 namespace SkylinesMapPlanner.Installer
 {
-    /// <summary>表示一款支持自动安装伴侣 Mod 的游戏代际。</summary>
+    /// <summary>表示一款支持自动安装天际线规划器 Mod 的游戏代际。</summary>
     internal enum GameTarget
     {
         Cs1,
@@ -35,7 +35,7 @@ namespace SkylinesMapPlanner.Installer
     }
 
     /// <summary>
-    /// 伴侣 Mod 离线安装核心逻辑：定位 CS1/CS2 本地 Mod 目录、原子写入内嵌 DLL 与清理卸载。
+    /// 天际线规划器 Mod 离线安装核心逻辑：定位 CS1/CS2 本地 Mod 目录、原子写入内嵌 DLL 与清理卸载。
     /// 不依赖任何外部网络，避免国内玩家安装时受 GitHub 网络波动影响。
     /// </summary>
     internal static class ModInstallerCore
@@ -52,7 +52,7 @@ namespace SkylinesMapPlanner.Installer
         private const string TempSuffix = ".tmp";
         private const string BackupSuffix = ".bak";
 
-        /// <summary>检测指定游戏的本地用户目录与伴侣 Mod 安装状态。</summary>
+        /// <summary>检测指定游戏的本地用户目录与天际线规划器 Mod 安装状态。</summary>
         internal static GameInstallStatus Inspect(GameTarget target, string customUserDataDir)
         {
             string userDataDir = ResolveUserDataDir(target, customUserDataDir);
@@ -100,7 +100,7 @@ namespace SkylinesMapPlanner.Installer
             return Path.Combine(Path.Combine(localLow, "Colossal Order"), "Cities Skylines II");
         }
 
-        /// <summary>返回对应游戏下的伴侣 Mod 独立安装目录，只操作本插件子目录。</summary>
+        /// <summary>返回对应游戏下的天际线规划器 Mod 独立安装目录，只操作本插件子目录。</summary>
         internal static string ResolveModDir(GameTarget target, string userDataDir)
         {
             if (target == GameTarget.Cs1)
@@ -114,7 +114,7 @@ namespace SkylinesMapPlanner.Installer
             return Path.Combine(cs2Mods, ModFolderName);
         }
 
-        /// <summary>将内嵌的伴侣 Mod DLL 以临时文件原子替换的方式安装到指定游戏目录。</summary>
+        /// <summary>将内嵌的天际线规划器 Mod DLL 以临时文件原子替换的方式安装到指定游戏目录。</summary>
         internal static InstallActionResult Install(GameTarget target, string customUserDataDir)
         {
             GameInstallStatus status = Inspect(target, customUserDataDir);
@@ -158,7 +158,7 @@ namespace SkylinesMapPlanner.Installer
             }
         }
 
-        /// <summary>卸载指定游戏下的伴侣 Mod（仅删除 SkylinesMapPlanner 子目录，不碰玩家规划文件）。</summary>
+        /// <summary>卸载指定游戏下的天际线规划器 Mod（仅删除 SkylinesMapPlanner 子目录，不碰玩家规划文件）。</summary>
         internal static InstallActionResult Uninstall(GameTarget target, string customUserDataDir)
         {
             GameInstallStatus status = Inspect(target, customUserDataDir);
@@ -172,13 +172,13 @@ namespace SkylinesMapPlanner.Installer
                 if (!Directory.Exists(status.ModDir))
                 {
                     result.Success = true;
-                    result.Message = "未检测到已安装的伴侣 Mod，无需卸载。";
+                    result.Message = "未检测到已安装的天际线规划器 Mod，无需卸载。";
                     return result;
                 }
 
                 Directory.Delete(status.ModDir, true);
                 result.Success = true;
-                result.Message = "已卸载伴侣 Mod（你在「文档\\SkylinesMapPlanner」里的规划方案已完整保留）。";
+                result.Message = "已卸载天际线规划器 Mod（你在「文档\\SkylinesMapPlanner」里的规划方案已完整保留）。";
                 return result;
             }
             catch (IOException ex)
@@ -244,7 +244,7 @@ namespace SkylinesMapPlanner.Installer
         private static string BuildReadme(GameTarget target)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("城市规划图 (Skylines Map Planner) — 伴侣 Mod v" + Version);
+            sb.AppendLine("天际线规划器 (Skylines Map Planner) — 游戏内 Mod v" + Version);
             sb.AppendLine("官网与图展广场：" + WebsiteUrl);
             sb.AppendLine("开源仓库：" + RepoUrl);
             sb.AppendLine();
@@ -252,14 +252,14 @@ namespace SkylinesMapPlanner.Installer
             if (target == GameTarget.Cs1)
             {
                 sb.AppendLine("【CS1 启用方式】");
-                sb.AppendLine("1. 启动《城市：天际线》，打开「内容管理器 -> 模组」，勾选启用「城市规划图 (Skylines Map Planner)」。");
+                sb.AppendLine("1. 启动《城市：天际线》，打开「内容管理器 -> 模组」，勾选启用「天际线规划器 (Skylines Map Planner)」。");
                 sb.AppendLine("2. 进入存档后点击右下角「规划图」按钮即可导出地图、复制 AI 提示词或搜索在线规划。");
                 sb.AppendLine("3. 常用快捷键：Ctrl+Shift+M 开关面板，Ctrl+Shift+H 显隐叠图，Ctrl+Shift+0 切换全层/地下/地面/高架。");
                 return sb.ToString();
             }
 
             sb.AppendLine("【CS2 启用方式】");
-            sb.AppendLine("1. 启动《都市：天际线 II》，进入游戏后按 Esc 打开「选项 -> 城市规划图」。");
+            sb.AppendLine("1. 启动《都市：天际线 II》，进入游戏后按 Esc 打开「选项 -> 天际线规划器」。");
             sb.AppendLine("2. 点击「导出地图并复制 AI 提示词」或直接按当前地图搜索官网公开规划。");
             sb.AppendLine("3. 常用快捷键：Ctrl+Shift+M 显隐叠图，Ctrl+Shift+L 切换全层/地下/地面/高架，Ctrl+Shift+1~5 切换图层。");
             return sb.ToString();

@@ -174,7 +174,7 @@ namespace SkylinesMapPlanner.CS1
             UILabel title = Label(
                 Top,
                 Row,
-                "城市规划图",
+                "天际线规划器",
                 TitleScale);
             title.width = LegendX - Margin - Gap;
             UIDragHandle drag = AddUIComponent<UIDragHandle>();

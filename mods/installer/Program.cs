@@ -5,7 +5,7 @@ using System.Windows.Forms;
 namespace SkylinesMapPlanner.Installer
 {
     /// <summary>
-    /// 伴侣 Mod 安装器入口：无参数双击启动图形界面；传入 --cs1 / --cs2 / --all / --uninstall 时支持静默执行。
+    /// 天际线规划器 Mod 安装器入口：无参数双击启动图形界面；传入 --cs1 / --cs2 / --all / --uninstall 时支持静默执行。
     /// </summary>
     internal static class Program
     {

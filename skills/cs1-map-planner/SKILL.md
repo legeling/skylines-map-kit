@@ -112,15 +112,15 @@ metadata:
 
 ## 7. 交付工程与施工说明
 
-交付可编辑的完整工程备份 `project.json`、轻量分享 `plan.json`、`overlay-bundle`、4096 纯净施工描红 PNG、对位校准图 PNG、总规全景/交通/产业/居住公服展板、起步区和关键节点放大图，以及分期城市建设方案书。玩家把 `project.json` 或 `plan.json` 拖进网页工作台即可在 **3D 白模 / 2D 蓝图 / 总规展板** 实时查看并导出高清图；使用官方伴侣 Mod 时，直接运行 `smp send-to-game planned.json` 将轻量 `*.smp.json` 写入统一工作目录，回到游戏点一下即可贴地施工（如需第三方叠图工具备选，CS1 推荐 **Image Overlay Renewal**，`Ctrl+I`）。只报告真实生成和检查过的结果。
+交付可编辑的完整工程备份 `project.json`、轻量分享 `plan.json`、`overlay-bundle`、总规全景/交通/产业/居住公服展板、起步区和关键节点放大图，以及分期城市建设方案书。玩家把 `project.json` 或 `plan.json` 拖进天际线规划器官网工作台即可在 **3D 白模 / 2D 蓝图 / 总规展板** 实时查看并导出高清图；使用游戏内天际线规划器 Mod 时，直接运行 `smp send-to-game planned.json` 将轻量 `*.smp.json` 写入统一工作目录，回到游戏点一下即可贴地施工。只报告真实生成和检查过的结果。
 
 ### 统一工作目录与清理说明
 
-- **默认统一工作目录**（动态按当前系统用户主目录解析，可在伴侣 Mod 选项中自定义）：
+- **默认统一工作目录**（动态按当前系统用户主目录解析，可在天际线规划器 Mod 选项中自定义）：
   - Windows：`%USERPROFILE%\Documents\SkylinesMapPlanner\cs1\<mapId>\`
   - macOS / Linux：`~/Documents/SkylinesMapPlanner/cs1/<mapId>/`
 - **目录内容与体积**：游戏导出的实测底图 `map.project.json`（约 1 MB，无变化自动去重）与所有规划文件 `*.smp.json`（单份约 0.5 MB）均归档在此处，整体占用极小。
-- **如何清理**：在游戏内伴侣 Mod 点击「打开工作目录」，直接删除不再需要的 `*.smp.json` 或整张旧地图的 `<mapId>` 文件夹即可，不影响游戏本体与存档。
+- **如何清理**：在游戏内天际线规划器 Mod 点击「打开工作目录」，直接删除不再需要的 `*.smp.json` 或整张旧地图的 `<mapId>` 文件夹即可，不影响游戏本体与存档。
 
 ### CLI 分步示例
 

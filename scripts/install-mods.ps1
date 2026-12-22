@@ -55,13 +55,13 @@ function Install-SingleMod {
 
   try {
     $ZipPath = Join-Path $TempDir $Asset
-    Write-Host "Downloading $Label companion mod from $Url ..."
+    Write-Host "Downloading Skylines Map Planner Mod ($Label) from $Url ..."
     Invoke-WebRequest -Uri $Url -OutFile $ZipPath
 
     New-Item -ItemType Directory -Force -Path $ModsRoot | Out-Null
     Expand-Archive -Path $ZipPath -DestinationPath $ModsRoot -Force
 
-    Write-Host "[OK] Installed $Label companion mod -> $TargetDir" -ForegroundColor Green
+    Write-Host "[OK] Installed Skylines Map Planner Mod ($Label) -> $TargetDir" -ForegroundColor Green
   } finally {
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $TempDir
   }
@@ -76,10 +76,10 @@ if (-not $IsUninstall) {
   Write-Host ""
   Write-Host "Done! Next steps:" -ForegroundColor Cyan
   if ($Targets -contains "cs1") {
-    Write-Host "  - CS1: Launch game -> Content Manager -> Mods -> enable '城市规划图 (Skylines Map Planner)', then click '规划图' at bottom-right."
+    Write-Host "  - CS1: Launch game -> Content Manager -> Mods -> enable '天际线规划器 (Skylines Map Planner)', then click '规划图' at bottom-right."
   }
   if ($Targets -contains "cs2") {
-    Write-Host "  - CS2: Launch game -> Esc -> Options -> '城市规划图' (Skylines Map Planner)."
+    Write-Host "  - CS2: Launch game -> Esc -> Options -> '天际线规划器' (Skylines Map Planner)."
   }
   Write-Host "  - Website: https://skylines.lingxiaotian.com"
 }

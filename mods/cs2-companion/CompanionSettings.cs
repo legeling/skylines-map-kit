@@ -763,8 +763,8 @@ namespace SkylinesMapPlanner.CS2
 
         internal PlannerLocale(CompanionSettings settings, bool chinese)
         {
-            entries[settings.GetSettingsLocaleID()] = "城市规划图";
-            entries[settings.GetBindingMapLocaleID()] = "城市规划图";
+            entries[settings.GetSettingsLocaleID()] = "天际线规划器";
+            entries[settings.GetBindingMapLocaleID()] = "天际线规划器";
             if (chinese)
             {
                 entries[settings.GetOptionTabLocaleID(CompanionSettings.Tab)] = "规划图";

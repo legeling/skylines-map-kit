@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": false,
   "type": "module",
-  "description": "True 1:1 city planning engine, standalone CLI, AI Agent Skills, and native CS1/CS2 companion Mods for Cities: Skylines I & II (https://skylines.lingxiaotian.com).",
+  "description": "Skylines Map Planner open-source toolkit: true 1:1 planning engine, standalone CLI, AI Agent Skills, and native CS1/CS2 game Mods (https://skylines.lingxiaotian.com).",
   "license": "MIT",
   "repository": {
     "type": "git",
