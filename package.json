@@ -4,7 +4,7 @@
   "private": false,
   "type": "module",
   "description": "Skylines Map Planner open-source toolkit: true 1:1 planning engine, standalone CLI, AI Agent Skills, and native CS1/CS2 game Mods (https://skylines.lingxiaotian.com).",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "https://github.com/legeling/skylines-map-kit.git"

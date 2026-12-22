@@ -26,7 +26,7 @@
   &nbsp;·&nbsp;
   <a href="mods/README.en.md">In-Game Mod Docs</a>
   &nbsp;·&nbsp;
-  <a href="LICENSE">MIT License</a>
+  <a href="LICENSE">MITNC-1.0 License</a>
 </p>
 
 ---
@@ -57,7 +57,7 @@ All exported maps and city plans are stored in one unified workspace under your 
    - Install **Skylines Map Planner Mod** via the Windows offline EXE installer or one-line command below (no need to wait for Steam Workshop / Paradox Mods).
    - Click **Export Map & Copy AI Prompt** (automatic content deduplication prevents duplicate files when terrain/roads haven't changed), or click **Search Online Plans** to match and download public builds from [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com).
 2. **Paste into any local AI agent, or open in the Web Studio**
-   - Paste the copied universal prompt into your local AI coding assistant (Claude Code, Codex, Cursor, Antigravity, etc.). Even on a fresh machine, the prompt guides the agent to verify/install the Skill and zero-Node `smp` CLI, plan against your real `map.project.json`, run audits, and save the `.smp.json` plan back into the same map folder.
+   - Paste the copied universal prompt into your local AI coding assistant (Codex, Cursor, Antigravity, etc.). Even on a fresh machine, the prompt guides the agent to verify/install the Skill and zero-Node `smp` CLI, plan against your real `map.project.json`, run audits, and save the `.smp.json` plan back into the same map folder.
    - Or drop `map.project.json` into **[https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)** to inspect 3D massing and refine layouts visually.
 3. **Trace and build directly in-game**
    - Return to the game, refresh the list, and select your plan. Elevated viaducts (guardrails + pier ticks), ground roads, tunnels (dashed lines + portals), hatched zones, fixed asset footprints, and buildable grids conform to your live terrain at exact 1:1 scale.
@@ -191,4 +191,4 @@ For building, installing, and publishing the CS1 & CS2 in-game mods, see [mods/R
 - **Web Studio & Showcase**: [https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)
 - **Repository**: [https://github.com/legeling/skylines-map-kit](https://github.com/legeling/skylines-map-kit)
 - **Issues & Feedback**: [GitHub Issues](https://github.com/legeling/skylines-map-kit/issues)
-- **License**: MIT License — see [LICENSE](LICENSE).
+- **License**: MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`) — see [LICENSE](LICENSE).

@@ -26,7 +26,7 @@
   &nbsp;·&nbsp;
   <a href="mods/README.md">游戏内 Mod 文档</a>
   &nbsp;·&nbsp;
-  <a href="LICENSE">MIT License</a>
+  <a href="LICENSE">MITNC-1.0 License</a>
 </p>
 
 ---
@@ -57,7 +57,7 @@
    - 安装 **天际线规划器 Mod**（下方提供 Windows 双击 EXE 安装器与一行命令，无需等待创意工坊上架）；
    - 进图后点击 **「导出地图并复制 AI 提示词」**（同地图无地形/路网变化自动去重，不生成冗余副本），或直接点击 **「搜当前地图在线规划」**，从官网 [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com) 自动匹配并一键下载当前地图的公开方案。
 2. **粘贴给本地 AI 助手规划，或拖进官网工作台**
-   - 将剪贴板里的通用提示词发给任意本地 AI 助手（Claude Code、Codex、Cursor、Antigravity 等）——即使本机还没装过 Skill 或 CLI，提示词也会引导助手自动检查并装齐工具，基于实测地形 `map.project.json` 完成真 1:1 规划、自动校验并把 `.smp.json` 存回同一个地图目录；
+   - 将剪贴板里的通用提示词发给任意本地 AI 助手（Codex、Cursor、Antigravity 等）——即使本机还没装过 Skill 或 CLI，提示词也会引导助手自动检查并装齐工具，基于实测地形 `map.project.json` 完成真 1:1 规划、自动校验并把 `.smp.json` 存回同一个地图目录；
    - 也可以把 `map.project.json` 拖到 **[https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)** 在线微调、看 3D 白模和导出高清总规展板。
 3. **回游戏一键贴地施工**
    - 切回游戏刷新列表点一下规划名称，高架（白护栏+桥墩）、地面道路、地下隧道（虚线+洞口）、斜线分区、固定设施外框与购地参考格立刻按真实尺度贴合地形显示；
@@ -190,4 +190,4 @@ skylines-map-kit/
 - **官方规划网站 & 图展广场**：[https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)
 - **开源仓库**：[https://github.com/legeling/skylines-map-kit](https://github.com/legeling/skylines-map-kit)
 - **问题反馈**：[GitHub Issues](https://github.com/legeling/skylines-map-kit/issues)
-- **开源协议**：MIT License，详见 [LICENSE](LICENSE)。
+- **许可协议**：MIT + NO CLAUDE License (`MITNC-1.0` / `LicenseRef-MITNC-1.0`)，详见 [LICENSE](LICENSE)。
