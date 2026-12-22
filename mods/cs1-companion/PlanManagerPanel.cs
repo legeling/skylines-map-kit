@@ -9,15 +9,15 @@ namespace SkylinesMapPlanner.CS1
     /// <summary>主画面直接创建原生控件，不依赖仅在选项菜单存在的模板对象。</summary>
     public sealed class PlanManagerPanel : UIPanel
     {
-        private const float PanelWidth = 468f;
+        private const float PanelWidth = 544f;
         private const float PanelHeight = 654f;
         private const float InspectInterval = 0.08f;
         private const float BannerWidth = 680f;
         private const float BannerHeight = 36f;
         private const float BannerBottom = 144f;
-        private const float LegendWidth = 60f;
+        private const float LegendWidth = 74f;
         private const float LegendX = SiteX - Gap - LegendWidth;
-        private const float FilterWidth = 144f;
+        private const float FilterWidth = 158f;
         private const float FilterX = PanelWidth - Margin - FilterWidth;
         private const string LegendText =
             "层次   白双边＋横杠是高架（上层），实心宽带是地面\n" +
@@ -26,6 +26,14 @@ namespace SkylinesMapPlanner.CS1
             "斜纹   绿住宅 · 蓝商业 · 紫办公 · 黄橙工业 · 深绿公园\n" +
             "轨交   粉色地铁 · 红色火车 · 青色电车，虚线走地下\n" +
             "标记   橙圆环是立交，白框是固定设施，红虚框表示放不下";
+        private const string EnglishLegend =
+            "Elevated: white rails and crossbars. Ground: solid band.\n" +
+            "Tunnel: dashed lines with bars at both portals.\n" +
+            "Orange highway · Yellow arterial · Blue collector · White local\n" +
+            "Hatching: green homes · blue shops · purple offices\n" +
+            "Yellow industry · Dark green parks · Orange ring: interchange\n" +
+            "Pink metro · Red train · Cyan tram · Dashes: underground\n" +
+            "Facilities: white outline fits, red dashes mean too little space.";
         private const float BottomMargin = 162f;
         private const float Margin = 16f;
         private const float Gap = 6f;
@@ -53,16 +61,16 @@ namespace SkylinesMapPlanner.CS1
         private const float LayerY = ElevationY + Row + Gap;
         private const float OpacityY = 522f;
         private const float SliderX = 112f;
-        private const float SliderWidth = 248f;
+        private const float SliderWidth = ValueX - SliderX - Margin;
         private const float ThumbSize = 18f;
-        private const float ValueX = 380f;
+        private const float ValueX = PanelWidth - ShortWidth;
         private const float StatusY = 560f;
         private const float StatusHeight = 60f;
         private const float HintY = 624f;
         private const float HeadingHeight = 22f;
         private const float TextScale = 0.88f;
         private const float HintScale = 0.79f;
-        private const float TitleScale = 1.15f;
+        private const float TitleScale = 1.02f;
         private const int Columns = 2;
         private const int ShortActions = 3;
         private const float ShortWidth = 84f;
@@ -72,7 +80,7 @@ namespace SkylinesMapPlanner.CS1
         private const float FolderX = ImportX + ShortWidth + Gap;
         private const int Presets = 4;
         private const float HalfWidth = (Content - Gap) / Columns;
-        private const float ActionWidth = 140f;
+        private const float ActionWidth = 158f;
         private const float PresetWidth = (Content - (Presets - 1) * Gap) / Presets;
         private const float ExportWidth = Content - ActionWidth - Gap;
         private const float Percent = 100f;
@@ -126,6 +134,7 @@ namespace SkylinesMapPlanner.CS1
         private UILabel banner;
         private float nextInspect;
         private bool legendOpen;
+        private UIButton site;
         private UIButton master;
         private UIButton export;
         private UIButton local;
@@ -165,8 +174,27 @@ namespace SkylinesMapPlanner.CS1
                 HeadingHeight,
                 "Ctrl+Shift 配合 M 面板 · H 显隐 · 0 全层 · 1–5 / G 图层",
                 HintScale).textColor = Muted;
-            Populate();
+            Cs1Locale.Bind(this, RefreshLocale);
             Hide();
+        }
+
+        /// <summary>固定标题由语言事件更新，动态行和图例保留当前筛选，不触发磁盘扫描。</summary>
+        private void RefreshLocale()
+        {
+            session.UseChinese = Cs1Locale.Chinese;
+            launcher.RefreshLocale();
+            site.tooltip = Cs1Locale.Text("在浏览器打开规划官网 ", "Open planner website: ") + OnlineGalleryClient.SiteOrigin;
+            search.tooltip = Cs1Locale.Text(
+                "只向官网发送地图名和游戏版本，点在线作品即可下载显示",
+                "Only the map name and game version are sent. Click a plan to download and display it.");
+            legend.text = Cs1Locale.Text(LegendText, EnglishLegend);
+            bool restoreLegend = legendOpen;
+            Populate();
+            if (restoreLegend)
+            {
+                ToggleLegend();
+            }
+            banner.Hide();
         }
 
         private void Header()
@@ -174,7 +202,7 @@ namespace SkylinesMapPlanner.CS1
             UILabel title = Label(
                 Top,
                 Row,
-                "天际线规划器",
+                PlannerText.ChineseName,
                 TitleScale);
             title.width = LegendX - Margin - Gap;
             UIDragHandle drag = AddUIComponent<UIDragHandle>();
@@ -189,14 +217,13 @@ namespace SkylinesMapPlanner.CS1
                 Top,
                 LegendWidth,
                 ToggleLegend);
-            UIButton site = Button(
+            site = Button(
                 this,
                 "打开官网",
                 SiteX,
                 Top,
                 SiteWidth,
                 OpenWebsite);
-            site.tooltip = "在浏览器打开规划官网 " + OnlineGalleryClient.SiteOrigin;
             master = Button(
                 this,
                 EnabledText,
@@ -217,7 +244,9 @@ namespace SkylinesMapPlanner.CS1
         private void OpenWebsite()
         {
             Application.OpenURL(OnlineGalleryClient.SiteOrigin);
-            session.Report("已在浏览器打开官网：" + OnlineGalleryClient.SiteOrigin);
+            session.Report(
+                "已在浏览器打开官网：" + OnlineGalleryClient.SiteOrigin,
+                "Opened website: " + OnlineGalleryClient.SiteOrigin);
             Sync();
         }
 
@@ -263,7 +292,6 @@ namespace SkylinesMapPlanner.CS1
                 SelectY,
                 SearchWidth,
                 SearchOnline);
-            search.tooltip = "只向官网发送地图名和游戏版本，点在线作品即可下载显示";
             Button(
                 this,
                 "导入下载",
@@ -322,10 +350,10 @@ namespace SkylinesMapPlanner.CS1
             list.isVisible = !legendOpen;
             list.verticalScrollbar.isVisible = !legendOpen && rows.Count * ScrollStep > ListHeight;
             empty.isVisible = !legendOpen && rows.Count == 0;
-            legendToggle.text = "图例";
+            legendToggle.text = Cs1Locale.Text("图例", "Legend");
             if (legendOpen)
             {
-                legendToggle.text = "收起";
+                legendToggle.text = Cs1Locale.Text("收起", "Close");
             }
         }
 
@@ -519,10 +547,10 @@ namespace SkylinesMapPlanner.CS1
         private void Populate()
         {
             legendOpen = false;
-            mapFilter.text = "显示全部地图";
+            mapFilter.text = Cs1Locale.Text("显示全部地图", "Show all maps");
             if (session.ShowAllMaps)
             {
-                mapFilter.text = "只看当前地图";
+                mapFilter.text = Cs1Locale.Text("只看当前地图", "This map only");
             }
             list.scrollPosition = Vector2.zero;
             foreach (UIButton row in rows)
@@ -542,7 +570,7 @@ namespace SkylinesMapPlanner.CS1
                 foreach (OnlinePlanSummary item in session.OnlinePlans)
                 {
                     string id = item.Id;
-                    string title = "[在线] " + item.Title + " · " + item.Author;
+                    string title = Cs1Locale.Text("[在线] ", "[Online] ") + item.Title + " · " + item.AuthorLabel(session.UseChinese);
                     var row = AddRow(title, () => Download(id));
                     row.tooltip = title + "\n" + item.MapName + "\n" + item.Summary;
                     row.isEnabled = !session.OnlineBusy;
@@ -666,13 +694,14 @@ namespace SkylinesMapPlanner.CS1
                 operation = new Cs1MapExporter();
                 operation.Start(session.Storage);
                 export.isEnabled = false;
-                session.Report("正在导出当前地图…");
+                session.Report("正在导出当前地图…", "Exporting the current map…");
             }
             catch (Exception ex)
             {
                 Debug.LogException(ex);
                 operation = null;
-                session.Report("无法导出：" + ex.Message);
+                var error = PlannerText.Error(ex);
+                session.Report("无法导出：" + error.Get(true), "Export failed. " + error.Get(false));
             }
             Sync();
         }
@@ -746,12 +775,12 @@ namespace SkylinesMapPlanner.CS1
             int index = Array.IndexOf(Keys, key);
             if (active)
             {
-                switches[index].text = "[✓] " + Names[index];
+                switches[index].text = "[✓] " + Cs1Locale.Caption(Names[index]);
                 switches[index].textColor = Active;
             }
             else
             {
-                switches[index].text = "[  ] " + Names[index];
+                switches[index].text = "[  ] " + Cs1Locale.Caption(Names[index]);
                 switches[index].textColor = Muted;
             }
         }
@@ -765,14 +794,14 @@ namespace SkylinesMapPlanner.CS1
         private void Sync()
         {
             var layers = session.Layers;
-            string caption = DisabledText;
+            string caption = Cs1Locale.Text(DisabledText, "Overlay: Off");
             Color32 color = Muted;
             if (layers.Visible)
             {
-                caption = EnabledText;
+                caption = Cs1Locale.Text(EnabledText, "Overlay: On");
                 color = Active;
             }
-            launcher.text = master.text = caption;
+            master.text = caption;
             launcher.textColor = master.textColor = color;
             foreach (UIButton button in levels)
             {
@@ -851,7 +880,7 @@ namespace SkylinesMapPlanner.CS1
                 banner.Hide();
                 return;
             }
-            string text = scene.Inspector.DescribeAt(new WorldXZ(hit.x, hit.z));
+            string text = scene.Inspector.DescribeAt(new WorldXZ(hit.x, hit.z), session.UseChinese);
             if (text.Length == 0)
             {
                 banner.Hide();

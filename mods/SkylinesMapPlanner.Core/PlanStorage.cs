@@ -24,15 +24,37 @@ namespace SkylinesMapPlanner.Core
         /// <summary>导出和剪贴板是两个独立操作，复制失败时仍应告知已保存的路径。</summary>
         public string Message
         {
+            get { return Summary.Get(true); }
+        }
+
+        /// <summary>导出结果与界面语言分离，切换语言不重复测绘或写文件。</summary>
+        public PlannerText Summary
+        {
             get
             {
                 switch (Outcome)
                 {
-                    case MapExportOutcome.Unchanged: return "当前地图未变化，已直接复用已有导出文件";
-                    case MapExportOutcome.Updated: return "检测到地形或路网变化，已更新导出文件";
-                    default: return "已导出当前地图";
+                    case MapExportOutcome.Unchanged:
+                        return new PlannerText("当前地图未变化，已直接复用已有导出文件", "Map unchanged. Reused the existing export.");
+                    case MapExportOutcome.Updated:
+                        return new PlannerText("检测到地形或路网变化，已更新导出文件", "Map changes detected. Updated the export.");
+                    default:
+                        return new PlannerText("已导出当前地图", "Map exported.");
                 }
             }
+        }
+
+        /// <summary>两代共用复制结果，剪贴板失败时仍显示已保存的路径。</summary>
+        public PlannerText ClipboardResult(bool copied)
+        {
+            var result = new PlannerText("，未能复制提示词，请打开工作目录。", " Copy failed. Open the workspace.");
+            if (copied)
+            {
+                result = new PlannerText("，已复制 AI 提示词！请粘贴给本地 AI 助手。", " Prompt copied. Paste it into your AI assistant.");
+            }
+            return new PlannerText(
+                Summary.Get(true) + result.Get(true) + "\n" + Path,
+                Summary.Get(false) + result.Get(false) + "\n" + Path);
         }
     }
 
@@ -227,7 +249,7 @@ namespace SkylinesMapPlanner.Core
                 entry.MapId = folder;
                 if (doc != null)
                 {
-                    entry.Title = doc.Title;
+                    entry.Caption = new PlannerText(doc.Title, doc.Title);
                     if (Same(folder, Shared))
                     {
                         entry.MapId = doc.MapId ?? folder;
@@ -243,18 +265,16 @@ namespace SkylinesMapPlanner.Core
                 {
                     entry.MapId = currentMapId;
                     entry.MatchKind = MatchKind.CurrentMap;
-                    entry.DisplayLabel = entry.Title + " [本图]";
                 }
                 else if (Same(folder, Shared))
                 {
                     entry.MatchKind = MatchKind.Shared;
-                    entry.DisplayLabel = entry.Title + " [通用示范]";
                 }
                 else
                 {
                     entry.MatchKind = MatchKind.OtherMap;
-                    entry.DisplayLabel = entry.Title + " [其他地图: " + folder + "]";
                 }
+                entry.Localize(true);
                 entries.Add(entry);
             }
             entries.Sort(delegate(PlanEntry a, PlanEntry b)
@@ -283,15 +303,21 @@ namespace SkylinesMapPlanner.Core
             }
             catch (FormatException)
             {
-                entry.Title = "无效规划 · " + Path.GetFileName(path);
+                entry.Caption = new PlannerText(
+                    "无效规划 · " + Path.GetFileName(path),
+                    "Invalid plan · " + Path.GetFileName(path));
             }
             catch (UnauthorizedAccessException)
             {
-                entry.Title = "无权读取 · " + Path.GetFileName(path);
+                entry.Caption = new PlannerText(
+                    "无权读取 · " + Path.GetFileName(path),
+                    "Access denied · " + Path.GetFileName(path));
             }
             catch (IOException)
             {
-                entry.Title = "无法读取 · " + Path.GetFileName(path);
+                entry.Caption = new PlannerText(
+                    "无法读取 · " + Path.GetFileName(path),
+                    "Unreadable plan · " + Path.GetFileName(path));
             }
             return null;
         }

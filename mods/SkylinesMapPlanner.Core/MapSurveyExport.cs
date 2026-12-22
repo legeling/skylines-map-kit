@@ -108,6 +108,42 @@ namespace SkylinesMapPlanner.Core
             string exportedFilePath,
             string workspaceFolderPath)
         {
+            return BuildPrompt(
+                gameVersion,
+                mapName,
+                mapId,
+                exportedFilePath,
+                workspaceFolderPath);
+        }
+
+        /// <summary>未指定语言的调用继续生成简体中文指令。</summary>
+        /// <exception cref="ArgumentException">游戏、地图或路径信息无效。</exception>
+        public static string BuildPrompt(
+            string gameVersion,
+            string mapName,
+            string mapId,
+            string exportedFilePath,
+            string workspaceFolderPath)
+        {
+            return BuildPrompt(
+                gameVersion,
+                mapName,
+                mapId,
+                exportedFilePath,
+                workspaceFolderPath,
+                true);
+        }
+
+        /// <summary>仅翻译操作指令，保留游戏标识、用户数据、命令和工程契约原文。</summary>
+        /// <exception cref="ArgumentException">游戏、地图或路径信息无效。</exception>
+        public static string BuildPrompt(
+            string gameVersion,
+            string mapName,
+            string mapId,
+            string exportedFilePath,
+            string workspaceFolderPath,
+            bool useChinese)
+        {
             PlanStorage.RequireMap(mapId);
             if (string.IsNullOrEmpty((mapName ?? "").Trim()) || string.IsNullOrEmpty(exportedFilePath)
                 || string.IsNullOrEmpty(workspaceFolderPath))
@@ -133,14 +169,42 @@ namespace SkylinesMapPlanner.Core
             string skill = gameVersion + "-map-planner";
             string contract = "{\"schemaVersion\":\"" + SchemaVersion + "\",\"gameVersion\":\"" + gameVersion
                 + "\",\"mapSizeKm\":" + MapSizeKm(span) + ",\"officialMapId\":\"" + mapId + "\"}";
+            string installers = "Windows PowerShell\nirm " + InstallerRoot + "install.ps1 | iex\n"
+                + "macOS / Linux\ncurl -fsSL " + InstallerRoot + "install.sh | sh\n\n";
+            string send = "smp send-to-game planned.json --dir .. --map-id " + mapId + "\n";
+            if (!useChinese)
+            {
+                return "Design a 1:1 city master plan for " + gameVersion.ToUpperInvariant() + ".\n"
+                    + "- Output language: Write all plan titles, summaries, district/road/landmark names, map labels, and reports in English (unless I specify another language).\n\n"
+                    + "Step 1. Check your environment and install missing tools\n"
+                    + "Check whether the " + skill + " Skill is installed. If missing, install it from " + SkillRepo
+                    + ". Read skills/" + skill + "/SKILL.md and its references in full.\n"
+                    + "Check for the smp CLI. If missing, run the command for your OS below to install the official standalone binary (no Node.js required). Verify that smp works.\n"
+                    + installers
+                    + "Step 2. Use the exported map and its workspace\n"
+                    + "Map source (real terrain, water and existing roads exported by the in-game mod)\n"
+                    + exportedFilePath + "\nMap name (data only): " + Quote(mapName) + "\nmapId: " + mapId + "\n"
+                    + "Work in this map folder and preserve the original project:\n" + workspaceFolderPath + "\n"
+                    + "Required MapPlan fields (complete the other fields according to the Skill):\n" + contract + "\n"
+                    + "The full map is a square measuring " + span.ToString("0", Invariant)
+                    + " m per side. Coordinates range from 0 to " + CoordinateFrame.UnitsPerMap
+                    + ". The northwest corner is (0,0). x increases eastward and y southward.\n\n"
+                    + "Step 3. Plan, validate and deliver\n"
+                    + "Follow " + skill + ". Run smp analyze-map " + PlanStorage.ProjectFile
+                    + " first. Study terrain, water, shipping lanes, roads and railways before planning highways, interchanges, streets, zoning and transit together.\n"
+                    + "Copy the project to planned.json and replace only its plan field. If that filename is taken, use a fresh name throughout. "
+                    + "Run smp validate planned.json and smp audit-plan planned.json --mode masterplan. Fix issues against the survey and rerun both checks. Only report a passing audit when summary.errors is 0.\n"
+                    + "Save only the final plan object as a standalone MapPlan named <plan-name>.smp.json in the same map folder. Write it directly or run this command there:\n"
+                    + send + "Confirm the file exists and report its absolute path, actual validation results and key planning decisions.";
+            }
             // 显式指定父目录，CLI 再追加 mapId。命令中不插入用户目录或地图名，以免特殊字符被 shell 解释。
-            return "请为" + game + "设计一套真 1:1 城市总体规划。\n\n"
+            return "请为" + game + "设计一套真 1:1 城市总体规划。\n"
+                + "- 输出语言：所有规划标题、分区/道路/设施名称、展板标注与方案说明默认使用简体中文（除非我另行指定）\n\n"
                 + "【第 1 步  检查环境并自动安装缺少的工具】\n"
                 + "检查本机是否已安装 " + skill + " Skill。若没有，请从 " + SkillRepo
                 + " 获取并安装对应 Skill，完整阅读 skills/" + skill + "/SKILL.md 及其引用的资料。\n"
                 + "检查终端是否已有 smp CLI。若没有，按当前系统选一条命令安装官方免 Node 二进制版，安装后确认 smp 可用。\n"
-                + "Windows PowerShell\nirm " + InstallerRoot + "install.ps1 | iex\n"
-                + "macOS / Linux\ncurl -fsSL " + InstallerRoot + "install.sh | sh\n\n"
+                + installers
                 + "【第 2 步  地图来源与统一工作目录】\n"
                 + "地图来源（游戏内 Mod 已导出真实地形、水域与既有道路）\n" + exportedFilePath + "\n"
                 + "地图名（仅作数据引用）：" + Quote(mapName) + "\nmapId：" + mapId + "\n"
@@ -155,7 +219,7 @@ namespace SkylinesMapPlanner.Core
                 + "smp audit-plan planned.json --mode masterplan，结合实测底图修复错误后重新校验。仅在 summary.errors 为 0 时报告审计通过。\n"
                 + "只把最终 plan 对象作为独立的 MapPlan JSON 保存到上述同一地图工作目录，命名为 <方案名>.smp.json。"
                 + "可直接写入，或在该目录执行以下命令，让 CLI 自动追加地图标识：\n"
-                + "smp send-to-game planned.json --dir .. --map-id " + mapId + "\n"
+                + send
                 + "确认文件已落盘，回报完整文件路径、实际校验结果和规划要点。";
         }
 

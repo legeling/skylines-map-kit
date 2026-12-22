@@ -148,6 +148,27 @@ namespace SkylinesMapPlanner.Core
         public string MapId;
         public MatchKind MatchKind;
         public string DisplayLabel;
+        internal PlannerText Caption;
+
+        /// <summary>切换语言时只更新来源标签和错误占位文字，不更改相对路径或用户标题。</summary>
+        internal void Localize(bool useChinese)
+        {
+            Title = Caption.Get(useChinese);
+            PlannerText suffix;
+            switch (MatchKind)
+            {
+                case MatchKind.CurrentMap:
+                    suffix = new PlannerText(" [本图]", " [This map]");
+                    break;
+                case MatchKind.Shared:
+                    suffix = new PlannerText(" [通用示范]", " [Shared]");
+                    break;
+                default:
+                    suffix = new PlannerText(" [其他地图: " + MapId + "]", " [Other map: " + MapId + "]");
+                    break;
+            }
+            DisplayLabel = Title + suffix.Get(useChinese);
+        }
     }
 
     /// <summary>按施工阶段一键切换常用图层组合。</summary>

@@ -30,10 +30,19 @@ namespace SkylinesMapPlanner.CS1
             PlanManagerPanel.Style(this);
             buttonsMask = UIMouseButton.Left | UIMouseButton.Right;
             size = new Vector2(ButtonWidth, ButtonHeight);
-            tooltip = "左键打开天际线规划器面板，右键一键隐藏/显示地面线条，拖拽可移动位置";
+            RefreshLocale();
             initialized = true;
             Restore();
             SetShown(SkylinesMapPlannerMod.ShowLauncher);
+        }
+
+        /// <summary>文字保持简短，显示状态由颜色和面板总开关表达。</summary>
+        internal void RefreshLocale()
+        {
+            text = Cs1Locale.Text("规划图", "Planner");
+            tooltip = Cs1Locale.Text(
+                "左键打开天际线规划器面板，右键隐藏或显示地面线条，拖拽可移动位置",
+                "Left-click to open Skylines Map Planner. Right-click to toggle the overlay. Drag to move.");
         }
 
         internal void SetShown(bool shown)

@@ -16,7 +16,8 @@ namespace SkylinesMapPlanner.CS1
         private volatile bool completed;
         private volatile bool cancelled;
         private MapExportSaveResult saved;
-        private string prompt;
+        private string exportedName;
+        private string exportedId;
         private int lineCount;
         private Exception failure;
 
@@ -71,32 +72,30 @@ namespace SkylinesMapPlanner.CS1
             if (failure != null)
             {
                 Debug.LogException(failure);
-                if (saved.Path != null)
-                {
-                    session.Report(saved.Message + "，无法准备 AI 提示词：" + failure.Message + "\n" + saved.Path);
-                }
-                else
-                {
-                    session.Report("导出失败：" + failure.Message);
-                }
+                var error = PlannerText.Error(failure);
+                session.Report("导出失败：" + error.Get(true), "Export failed. " + error.Get(false));
+                return true;
             }
-            else
+
+            // 玩家可能在测绘期间切换语言。复制前才从主线程读取语言，不影响地图标识和文件内容。
+            bool copied = false;
+            try
             {
-                // GUIUtility 依赖 Unity 主线程。即使系统剪贴板被占用，也不丢失导出成功的提示。
-                string message = saved.Message;
-                try
-                {
-                    GUIUtility.systemCopyBuffer = prompt;
-                    message += "，已复制 AI 提示词！请粘贴给本地 AI 助手。";
-                }
-                catch (Exception ex)
-                {
-                    Debug.LogException(ex);
-                    message += "，剪贴板写入失败，请打开工作目录。";
-                }
-                session.Report(message + "\n" + saved.Path);
-                Debug.Log(CompanionLoading.Prefix + message + " 交通线 " + lineCount + " 段 " + saved.Path);
+                GUIUtility.systemCopyBuffer = MapSurveyExport.BuildPrompt(
+                    "cs1",
+                    exportedName,
+                    exportedId,
+                    saved.Path,
+                    System.IO.Path.GetDirectoryName(saved.Path),
+                    Cs1Locale.Chinese);
+                copied = true;
             }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+            session.Report(saved.ClipboardResult(copied));
+            Debug.Log(CompanionLoading.Prefix + session.Status + " | " + lineCount + " segments");
             return true;
         }
 
@@ -138,12 +137,8 @@ namespace SkylinesMapPlanner.CS1
             string id = MapSurveyExport.MapId(input.GameVersion, name);
             saved = storage.SaveExportedMap(id, json);
             lineCount = input.Lines.Count;
-            prompt = MapSurveyExport.BuildAgentPrompt(
-                input.GameVersion,
-                name,
-                id,
-                saved.Path,
-                storage.MapFolder(id));
+            exportedId = id;
+            exportedName = name;
         }
 
         /// <summary>仅保留有效道路、铁路、船舶及航空路径，桥梁和隧道仍使用原生端点及切向。</summary>

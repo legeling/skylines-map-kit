@@ -15,6 +15,16 @@ namespace SkylinesMapPlanner.Core
         public string Id;
         public string Title;
         public string Author;
+
+        /// <summary>只翻译缺失作者的占位文案，保留作者本人填写的名字。</summary>
+        public string AuthorLabel(bool useChinese)
+        {
+            if (string.IsNullOrEmpty(Author))
+            {
+                return new PlannerText("匿名", "Anonymous").Get(useChinese);
+            }
+            return Author;
+        }
         public string Game;
         public string MapName;
         public string OfficialMapId;
@@ -169,7 +179,7 @@ namespace SkylinesMapPlanner.Core
                     Id = id,
                     Game = game,
                     Title = title,
-                    Author = Text(data, "author") ?? "匿名",
+                    Author = Text(data, "author"),
                     MapName = Text(data, "mapName"),
                     OfficialMapId = Text(data, "officialMapId"),
                     PresetId = Text(data, "presetId"),

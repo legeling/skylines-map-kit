@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using Colossal.IO.AssetDatabase;
+using SkylinesMapPlanner.Core;
 using Game;
 using Game.Input;
 using Game.Modding;
@@ -19,8 +21,6 @@ namespace SkylinesMapPlanner.CS2
         internal const string ToggleGridAction = "TogglePlannerGrid";
         internal const string CycleElevationAction = "CyclePlannerElevation";
 
-        private const string Chinese = "zh-HANS";
-        private const string English = "en-US";
 
         internal static CompanionSettings Settings { get; private set; }
         internal static ProxyAction ToggleOverlayShortcut { get; private set; }
@@ -32,20 +32,28 @@ namespace SkylinesMapPlanner.CS2
         internal static ProxyAction ToggleGridShortcut { get; private set; }
         internal static ProxyAction CycleElevationShortcut { get; private set; }
 
-        private PlannerLocale chinese;
-        private PlannerLocale english;
+        private readonly Dictionary<string, PlannerLocale> sources = new Dictionary<string, PlannerLocale>();
 
         /// <summary>注册原生快捷键与选项；主循环处理输入，渲染阶段只提交一遍图元。</summary>
         /// <exception cref="System.InvalidOperationException">游戏尚未初始化设置或输入系统。</exception>
         public void OnLoad(UpdateSystem updateSystem)
         {
             Settings = new CompanionSettings(this);
-            Settings.RegisterInOptionsUI();
-            chinese = new PlannerLocale(Settings, true);
-            english = new PlannerLocale(Settings, false);
+            var chinese = new PlannerLocale(Settings, true);
+            var english = new PlannerLocale(Settings, false);
             var locales = GameManager.instance.localizationManager;
-            locales.AddSource(Chinese, chinese);
-            locales.AddSource(English, english);
+            // 本地化系统按完整区域标识查找，不会为日语、德语等自动复用 en-US。
+            foreach (string id in locales.GetSupportedLocales())
+            {
+                var source = english;
+                if (PlannerText.IsChinese(id))
+                {
+                    source = chinese;
+                }
+                locales.AddSource(id, source);
+                sources.Add(id, source);
+            }
+            Settings.RegisterInOptionsUI();
             Settings.RegisterKeyBindings();
             AssetDatabase.global.LoadSettings(Name, Settings, new CompanionSettings(this));
 
@@ -98,8 +106,12 @@ namespace SkylinesMapPlanner.CS2
                 Settings.CloseSession();
                 Settings.UnregisterInOptionsUI();
                 var locales = GameManager.instance.localizationManager;
-                locales.RemoveSource(Chinese, chinese);
-                locales.RemoveSource(English, english);
+                // 按实际注册记录注销，避免玩家切换语言后留下旧字典。
+                foreach (var source in sources)
+                {
+                    locales.RemoveSource(source.Key, source.Value);
+                }
+                sources.Clear();
                 Settings = null;
             }
         }

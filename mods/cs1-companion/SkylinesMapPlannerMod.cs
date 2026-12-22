@@ -23,10 +23,15 @@ namespace SkylinesMapPlanner.CS1
         internal static bool ShowGrid { get { return PlayerPrefs.GetInt(GridKey, Disabled) != 0; } }
         internal static float Opacity { get { return PlayerPrefs.GetFloat(OpacityKey, LayerVisibility.DefaultOpacity); } }
 
-        public string Name { get { return "天际线规划器 (Skylines Map Planner)"; } }
+        public string Name { get { return Cs1Locale.Caption(PlannerText.ChineseName); } }
         public string Description
         {
-            get { return "点击右下角“规划图”导出地图并复制 AI 提示词，选择本机或在线规划。Ctrl+Shift+M 开关面板，Ctrl+Shift+H 显隐线条。"; }
+            get
+            {
+                return Cs1Locale.Text(
+                    "点击右下角“规划图”导出地图并复制 AI 提示词，选择本机或在线规划。Ctrl+Shift+M 开关面板，Ctrl+Shift+H 显隐线条。",
+                    "Open Planner at the bottom right to export a map, copy an AI prompt or choose a plan. Ctrl+Shift+M toggles the panel. Ctrl+Shift+H toggles the overlay.");
+            }
         }
 
         /// <summary>仅在游戏选项页使用游戏提供的分组与控件模板，主菜单也能打开文件夹和导入。</summary>
@@ -41,9 +46,7 @@ namespace SkylinesMapPlanner.CS1
             label.wordWrap = true;
             label.autoHeight = true;
             label.textScale = GuideScale;
-            label.text = "1. 进地图后点右下角“规划图”，再点“导出地图并复制 AI 提示词”。\n"
-                + "2. 把提示词粘贴给本地 AI 助手，或在面板搜索当前地图的在线规划。\n"
-                + "3. 点本机或在线规划即可贴地显示，也可从下载文件夹导入 .smp.json。";
+            label.text = Cs1Locale.Guide;
 
             var files = helper.AddGroup("本机目录与快捷操作");
             var status = ((UIComponent)((UIHelper)files).self).AddUIComponent<UILabel>();
@@ -97,6 +100,7 @@ namespace SkylinesMapPlanner.CS1
                     PlayerPrefs.SetFloat(OpacityKey, value);
                     PlayerPrefs.Save();
                 });
+            Cs1Locale.Bind((UIComponent)((UIHelper)helper).self);
         }
 
         private static void SaveFlag(string key, bool value)
@@ -114,7 +118,7 @@ namespace SkylinesMapPlanner.CS1
         private static void OpenWebsite(Action<string> feedback)
         {
             Application.OpenURL(OnlineGalleryClient.SiteOrigin);
-            feedback("已在浏览器打开官网：" + OnlineGalleryClient.SiteOrigin);
+            feedback(Cs1Locale.Text("已在浏览器打开官网：", "Opened website: ") + OnlineGalleryClient.SiteOrigin);
         }
 
         /// <summary>新路径通过校验后才持久化，输入错误时让玩家看到实际生效的位置。</summary>
@@ -131,11 +135,12 @@ namespace SkylinesMapPlanner.CS1
                 }
                 PlayerPrefs.SetString(WorkspaceKey, setting);
                 PlayerPrefs.Save();
-                feedback("工作目录：" + next.WorkspaceRoot);
+                feedback(Cs1Locale.Text("工作目录：", "Workspace: ") + next.WorkspaceRoot);
             }
             catch (Exception ex)
             {
-                feedback("无法切换工作目录：" + ex.Message);
+                Debug.LogException(ex);
+                feedback(Cs1Locale.Text("无法切换工作目录：", "Workspace unchanged. ") + PlannerText.Error(ex).Get(Cs1Locale.Chinese));
             }
             field.text = Workspace;
         }
@@ -163,16 +168,16 @@ namespace SkylinesMapPlanner.CS1
                 if (import)
                 {
                     int count = storage.ImportDownloads(PlanStorage.Shared).Length;
-                    feedback("已导入 " + count + " 份规划");
+                    feedback(Cs1Locale.Text("已导入 " + count + " 份规划", "Plans imported: " + count));
                     return;
                 }
                 storage.OpenFolder(PlanStorage.Shared);
-                feedback("已打开工作目录：" + storage.MapFolder(PlanStorage.Shared));
+                feedback(Cs1Locale.Text("已打开工作目录：", "Opened workspace: ") + storage.MapFolder(PlanStorage.Shared));
             }
             catch (Exception ex)
             {
                 Debug.LogException(ex);
-                feedback(ex.Message);
+                feedback(PlannerText.Error(ex).Get(Cs1Locale.Chinese));
             }
         }
     }

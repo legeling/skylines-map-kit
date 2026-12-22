@@ -25,7 +25,7 @@ namespace SkylinesMapPlanner.Core
             internal OnlineSearchResult Search;
             internal OnlineDownloadResult Download;
             internal PlanEntry[] Entries;
-            internal string Error;
+            internal Exception Error;
         }
 
         public const string NoMatch = "在线广场暂无当前地图的公开规划，可点上方一键导出并复制 AI 提示词自己规划";
@@ -34,7 +34,26 @@ namespace SkylinesMapPlanner.Core
         public bool OnlineImported { get; private set; }
         public PlanStorage Storage { get { return storage; } }
         public PlanEntry[] VisibleEntries { get; private set; }
-        public string EmptyMessage { get; private set; }
+        private PlannerText empty;
+        private PlannerText status;
+        private bool chinese = true;
+
+        public string EmptyMessage { get { return empty.Get(chinese); } }
+
+        /// <summary>后台结果可能在换语言后到达。只在主线程选取显示文案，不重新扫描或请求。</summary>
+        public bool UseChinese
+        {
+            get { return chinese; }
+            set
+            {
+                if (chinese == value)
+                {
+                    return;
+                }
+                chinese = value;
+                FilterEntries();
+            }
+        }
 
         /// <summary>仅切换列表范围，不重新读取磁盘，也不清除已选中的施工图。</summary>
         public bool ShowAllMaps
@@ -58,7 +77,7 @@ namespace SkylinesMapPlanner.Core
         public OverlayScene Scene { get; private set; }
         public string[] Files { get; private set; }
         public string Selected { get; private set; }
-        public string Status { get; private set; }
+        public string Status { get { return status.Get(chinese); } }
 
         /// <summary>扫描当前游戏的用户目录，无图纸时仍允许打开默认尺度校准网格。</summary>
         public PlanSession(
@@ -102,7 +121,7 @@ namespace SkylinesMapPlanner.Core
             Selected = "";
             plan = null;
             Rebuild();
-            Status = "当前工作目录：" + directory;
+            Report("当前工作目录：" + directory, "Workspace: " + directory);
         }
 
         /// <summary>仅在玩家主动搜索时向官网发送游戏代际和当前地图名。</summary>
@@ -113,7 +132,7 @@ namespace SkylinesMapPlanner.Core
                 return;
             }
             OnlinePlans = new OnlinePlanSummary[0];
-            Status = "正在搜索在线广场…";
+            Report("正在搜索在线广场…", "Searching the online gallery…");
             QueueOnline(mapName, null);
         }
 
@@ -126,10 +145,10 @@ namespace SkylinesMapPlanner.Core
             }
             if (string.IsNullOrEmpty(shareId))
             {
-                Status = "请选择一份在线规划";
+                Report("请选择一份在线规划", "Choose an online plan.");
                 return;
             }
-            Status = "正在下载并校验在线规划…";
+            Report("正在下载并校验在线规划…", "Downloading and checking the plan…");
             QueueOnline(null, shareId);
         }
 
@@ -145,11 +164,11 @@ namespace SkylinesMapPlanner.Core
                 {
                     return;
                 }
-                Status = "无法启动在线请求，请稍后重试";
+                Report("无法启动在线请求，请稍后重试", "Could not start the request. Try again later.");
             }
             catch (Exception ex)
             {
-                Status = ex.Message;
+                status = PlannerText.Error(ex);
             }
             OnlineBusy = false;
         }
@@ -183,7 +202,7 @@ namespace SkylinesMapPlanner.Core
             }
             catch (Exception ex)
             {
-                result.Error = "在线操作失败：" + ex.Message;
+                result.Error = ex;
             }
             lock (gate)
             {
@@ -215,7 +234,8 @@ namespace SkylinesMapPlanner.Core
             }
             if (result.Error != null)
             {
-                Status = result.Error;
+                var error = PlannerText.Error(result.Error, online: true);
+                Report("在线操作失败：" + error.Get(true), "Gallery request failed. " + error.Get(false));
             }
             else if (result.Search != null)
             {
@@ -226,6 +246,7 @@ namespace SkylinesMapPlanner.Core
                 entries = result.Entries;
                 FilterEntries();
                 Apply(result.Download.Document, result.Download.RelativePath);
+                Report("下载完成。" + status.Get(true), "Download complete. " + status.Get(false));
                 OnlineImported = true;
             }
             return true;
@@ -236,14 +257,19 @@ namespace SkylinesMapPlanner.Core
             OnlinePlans = found.Items;
             if (found.MatchedCurrentMap)
             {
-                Status = "找到 " + OnlinePlans.Length + " 份与「" + found.QueryMap + "」相关的规划，选择即可下载显示";
+                Report(
+                    "找到 " + OnlinePlans.Length + " 份与「" + found.QueryMap + "」相关的规划，选择即可下载显示",
+                    "Results for " + found.QueryMap + ": " + OnlinePlans.Length + ". Select a plan to download and display it.");
                 return;
             }
-            Status = NoMatch;
+            string zh = NoMatch;
+            string en = "No public plans for this map. Export it and copy the AI prompt to create one.";
             if (OnlinePlans.Length != 0)
             {
-                Status += "。列表为同代最新作品，地图可能不同。";
+                zh += "。列表为同代最新作品，地图可能不同。";
+                en += " Showing recent plans for other maps in this game.";
             }
+            Report(zh, en);
         }
 
         /// <summary>只在输入变化时构造新数组，关闭总开关时直接暂停绘制但保留当前规划。</summary>
@@ -306,7 +332,7 @@ namespace SkylinesMapPlanner.Core
             }
             catch (Exception ex)
             {
-                Status = ex.Message;
+                status = PlannerText.Error(ex);
             }
         }
 
@@ -314,7 +340,13 @@ namespace SkylinesMapPlanner.Core
         private void FilterEntries()
         {
             VisibleEntries = entries;
-            EmptyMessage = "暂无规划，请先导出地图给 AI 规划，或把 .smp.json 放入工作目录。";
+            foreach (PlanEntry entry in entries)
+            {
+                entry.Localize(chinese);
+            }
+            empty = new PlannerText(
+                "暂无规划，请先导出地图给 AI 规划，或把 .smp.json 放入工作目录。",
+                "No plans yet. Export the map for AI planning or add a .smp.json file to the workspace.");
             if (!showAllMaps)
             {
                 int count = 0;
@@ -326,20 +358,37 @@ namespace SkylinesMapPlanner.Core
                 Array.Copy(entries, VisibleEntries, count);
                 if (count == 0)
                 {
-                    EmptyMessage = "当前地图“" + mapName + "”暂无专属规划（共隐藏 " + entries.Length
-                        + " 份其他地图/示范规划），可点上方导出让 AI 规划，或点“显示全部地图”查看";
+                    empty = NoLocalPlans();
                 }
             }
             Files = Array.ConvertAll(VisibleEntries, entry => entry.RelativePath);
             Titles = Array.ConvertAll(VisibleEntries, entry => entry.Title);
         }
 
+        /// <summary>主菜单尚无城市，不把内部共享目录名误报为当前地图。</summary>
+        private PlannerText NoLocalPlans()
+        {
+            if (mapId == PlanStorage.Shared)
+            {
+                return new PlannerText(
+                    "载入城市后可查看本图规划，或点“显示全部地图”。",
+                    "Load a city to view plans for it, or select Show all maps.");
+            }
+            return new PlannerText(
+                "当前地图“" + mapName + "”暂无专属规划（共隐藏 " + entries.Length
+                    + " 份其他地图/示范规划），可点上方导出让 AI 规划，或点“显示全部地图”查看",
+                "No plans for “" + mapName + "”. Hidden shared or other plans: " + entries.Length
+                    + ". Export for AI planning or select Show all maps.");
+        }
+
         private void ReportList()
         {
-            Status = "当前列表有 " + VisibleEntries.Length + " 份规划，点击名称即可显示";
+            Report(
+                "当前列表有 " + VisibleEntries.Length + " 份规划，点击名称即可显示",
+                "Available plans: " + VisibleEntries.Length + ". Select one to display it.");
             if (VisibleEntries.Length == 0)
             {
-                Status = EmptyMessage;
+                status = empty;
             }
         }
 
@@ -373,18 +422,31 @@ namespace SkylinesMapPlanner.Core
             try
             {
                 Storage.OpenFolder(mapId);
-                Status = "已打开工作目录：" + Storage.MapFolder(mapId);
+                string folder = Storage.MapFolder(mapId);
+                Report("已打开工作目录：" + folder, "Opened workspace: " + folder);
             }
             catch (Exception ex)
             {
-                Status = ex.Message;
+                status = PlannerText.Error(ex);
             }
         }
 
         /// <summary>让游戏端将导出结果或异常传给同一个状态栏。</summary>
         public void Report(string message)
         {
-            Status = message;
+            Report(message, message);
+        }
+
+        /// <summary>保留上一次操作结果，语言变化时同一条状态无需重算。</summary>
+        public void Report(PlannerText message)
+        {
+            status = message;
+        }
+
+        /// <summary>记录两代设置页的双语反馈。</summary>
+        public void Report(string zh, string en)
+        {
+            status = new PlannerText(zh, en);
         }
 
         /// <summary>只加载本次枚举得到的条目，拒绝设置文件注入任意路径。</summary>
@@ -400,7 +462,7 @@ namespace SkylinesMapPlanner.Core
             }
             catch (Exception ex)
             {
-                Status = ex.Message;
+                status = PlannerText.Error(ex);
             }
         }
 
@@ -421,14 +483,16 @@ namespace SkylinesMapPlanner.Core
                 }
                 if (names.Count > 0)
                 {
-                    Status = "已导入 " + names.Count + " 份其他地图规划，点“显示全部地图”查看";
+                    Report(
+                        "已导入 " + names.Count + " 份其他地图规划，点“显示全部地图”查看",
+                        "Imported plans for other maps: " + names.Count + ". Select Show all maps to view them.");
                     return;
                 }
-                Status = "下载文件夹里没有找到可用的规划文件";
+                Report("下载文件夹里没有找到可用的规划文件", "No valid plans found in Downloads.");
             }
             catch (Exception ex)
             {
-                Status = ex.Message;
+                status = PlannerText.Error(ex);
             }
         }
 
@@ -442,7 +506,8 @@ namespace SkylinesMapPlanner.Core
                 {
                     expected = "天际线 1";
                 }
-                Status = "这份规划不适用于当前游戏（需要" + expected + "规划）";
+                Report("这份规划不适用于当前游戏（需要" + expected + "规划）",
+                    "This plan requires a different game. Choose a " + storage.Game.ToUpperInvariant() + " plan.");
                 return;
             }
             Layers.Visible = true;
@@ -450,7 +515,8 @@ namespace SkylinesMapPlanner.Core
             Selected = name;
             Rebuild();
             float km = new CoordinateFrame(plan).SpanM / CoordinateFrame.MetresPerKm;
-            Status = "当前规划：" + doc.Title + "（" + km.ToString("0.###") + " km）";
+            string size = km.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " km";
+            Report("当前规划：" + doc.Title + "（" + size + "）", "Current plan: " + doc.Title + " (" + size + ")");
         }
 
         /// <summary>退出关卡时释放图元及规划引用。</summary>

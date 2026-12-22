@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace SkylinesMapPlanner.Core
 {
-    /// <summary>随图元一起缓存可见要素和中文说明，悬停时只比较世界平面距离。</summary>
+    /// <summary>随图元一起缓存可见要素和双语说明，悬停时只比较世界平面距离。</summary>
     public sealed class PlanInspector
     {
         private const float JunctionM = 45f;
@@ -27,7 +27,7 @@ namespace SkylinesMapPlanner.Core
         {
             internal Priority Rank;
             internal ElevationFilter Elevation;
-            internal string Text;
+            internal PlannerText Text;
             internal WorldXZ[] Path;
             internal AssetFootprints Zone;
             internal float RadiusSquared;
@@ -39,68 +39,68 @@ namespace SkylinesMapPlanner.Core
 
         private readonly List<Target> targets = new List<Target>();
 
-        private static readonly Dictionary<string, string> Names = new Dictionary<string, string>
+        private static readonly Dictionary<string, PlannerText> Names = new Dictionary<string, PlannerText>
         {
-            { "highway", "高速" },
-            { "arterial", "主干道" },
-            { "collector", "次干道" },
-            { "local", "支路" },
-            { "cloverleaf", "苜蓿叶" },
-            { "trumpet", "喇叭形" },
-            { "stack", "四层全互通" },
-            { "roundabout", "环形" },
-            { "diamond", "菱形" },
-            { "turbine", "涡轮形" },
-            { "parclo", "部分苜蓿叶" },
-            { "y_stack", "Y 形互通" },
-            { "bus", "公交" },
-            { "metro", "地铁" },
-            { "train", "火车" },
-            { "freight_rail", "货运铁路" },
-            { "tram", "有轨电车" },
-            { "ferry", "轮渡" },
-            { "monorail", "单轨" },
-            { "cable_car", "缆车" },
-            { "bike_route", "自行车道" },
-            { "residential_low", "低密度住宅区" },
-            { "residential_medium", "中密度住宅区" },
-            { "residential_high", "高密度住宅区" },
-            { "mixed_use", "商住混合区" },
-            { "commercial", "商业区" },
-            { "office", "办公区" },
-            { "industrial", "工业区" },
-            { "agriculture", "农业区" },
-            { "forestry", "林业区" },
-            { "ore", "矿业区" },
-            { "oil", "石油区" },
-            { "airport", "机场" },
-            { "port", "港口" },
-            { "rail_hub", "铁路枢纽" },
-            { "university", "大学" },
-            { "power", "发电设施" },
-            { "water_supply", "供水设施" },
-            { "sewage", "污水处理" },
-            { "park", "公园" },
-            { "civic", "市政设施" },
-            { "hospital", "医院" },
-            { "police", "警察局" },
-            { "train_station", "火车站" },
-            { "freight_station", "货运站" },
-            { "transit_hub", "交通枢纽" },
-            { "park_ride", "换乘停车场" },
-            { "water", "供水设施" },
-            { "park_eco", "生态公园" },
-            { "fire", "消防站" },
-            { "school", "学校" },
-            { "culture", "文化设施" },
-            { "recycling", "回收中心" },
-            { "bus_station", "公交总站" },
-            { "bus_stop", "公交站" },
-            { "taxi_stand", "出租车站" },
-            { "metro_station", "地铁站" },
-            { "bike_hub", "自行车枢纽" },
-            { "cemetery", "墓园" },
-            { "post_telecom", "邮政通信" }
+            { "highway", new PlannerText("高速", "Highway") },
+            { "arterial", new PlannerText("主干道", "Arterial Road") },
+            { "collector", new PlannerText("次干道", "Collector Road") },
+            { "local", new PlannerText("支路", "Local Road") },
+            { "cloverleaf", new PlannerText("苜蓿叶", "Cloverleaf") },
+            { "trumpet", new PlannerText("喇叭形", "Trumpet") },
+            { "stack", new PlannerText("四层全互通", "Four-Level Stack") },
+            { "roundabout", new PlannerText("环形", "Roundabout") },
+            { "diamond", new PlannerText("菱形", "Diamond") },
+            { "turbine", new PlannerText("涡轮形", "Turbine") },
+            { "parclo", new PlannerText("部分苜蓿叶", "Partial Cloverleaf") },
+            { "y_stack", new PlannerText("Y 形互通", "Y-Stack") },
+            { "bus", new PlannerText("公交", "Bus") },
+            { "metro", new PlannerText("地铁", "Metro") },
+            { "train", new PlannerText("火车", "Train") },
+            { "freight_rail", new PlannerText("货运铁路", "Freight Rail") },
+            { "tram", new PlannerText("有轨电车", "Tram") },
+            { "ferry", new PlannerText("轮渡", "Ferry") },
+            { "monorail", new PlannerText("单轨", "Monorail") },
+            { "cable_car", new PlannerText("缆车", "Cable Car") },
+            { "bike_route", new PlannerText("自行车道", "Bike Route") },
+            { "residential_low", new PlannerText("低密度住宅区", "Low-Density Residential Zone") },
+            { "residential_medium", new PlannerText("中密度住宅区", "Medium-Density Residential Zone") },
+            { "residential_high", new PlannerText("高密度住宅区", "High-Density Residential Zone") },
+            { "mixed_use", new PlannerText("商住混合区", "Mixed-Use Zone") },
+            { "commercial", new PlannerText("商业区", "Commercial Zone") },
+            { "office", new PlannerText("办公区", "Office Zone") },
+            { "industrial", new PlannerText("工业区", "Industrial Zone") },
+            { "agriculture", new PlannerText("农业区", "Agricultural Zone") },
+            { "forestry", new PlannerText("林业区", "Forestry Zone") },
+            { "ore", new PlannerText("矿业区", "Ore Industry Zone") },
+            { "oil", new PlannerText("石油区", "Oil Industry Zone") },
+            { "airport", new PlannerText("机场", "Airport") },
+            { "port", new PlannerText("港口", "Port") },
+            { "rail_hub", new PlannerText("铁路枢纽", "Rail Hub") },
+            { "university", new PlannerText("大学", "University") },
+            { "power", new PlannerText("发电设施", "Power Plant") },
+            { "water_supply", new PlannerText("供水设施", "Water Supply") },
+            { "sewage", new PlannerText("污水处理", "Sewage Treatment") },
+            { "park", new PlannerText("公园", "Park") },
+            { "civic", new PlannerText("市政设施", "Civic Building") },
+            { "hospital", new PlannerText("医院", "Hospital") },
+            { "police", new PlannerText("警察局", "Police Station") },
+            { "train_station", new PlannerText("火车站", "Train Station") },
+            { "freight_station", new PlannerText("货运站", "Cargo Station") },
+            { "transit_hub", new PlannerText("交通枢纽", "Transit Hub") },
+            { "park_ride", new PlannerText("换乘停车场", "Park and Ride") },
+            { "water", new PlannerText("供水设施", "Water Supply") },
+            { "park_eco", new PlannerText("生态公园", "Nature Park") },
+            { "fire", new PlannerText("消防站", "Fire Station") },
+            { "school", new PlannerText("学校", "School") },
+            { "culture", new PlannerText("文化设施", "Cultural Facility") },
+            { "recycling", new PlannerText("回收中心", "Recycling Center") },
+            { "bus_station", new PlannerText("公交总站", "Bus Station") },
+            { "bus_stop", new PlannerText("公交站", "Bus Stop") },
+            { "taxi_stand", new PlannerText("出租车站", "Taxi Stand") },
+            { "metro_station", new PlannerText("地铁站", "Metro Station") },
+            { "bike_hub", new PlannerText("自行车枢纽", "Bike Hub") },
+            { "cemetery", new PlannerText("墓园", "Cemetery") },
+            { "post_telecom", new PlannerText("邮政通信", "Post and Telecom") }
         };
 
         internal PlanInspector() { }
@@ -112,15 +112,36 @@ namespace SkylinesMapPlanner.Core
             LayerVisibility layers,
             WorldXZ cursor)
         {
+            return DescribeAt(
+                plan,
+                layers,
+                cursor,
+                true);
+        }
+
+        /// <summary>按指定语言查询要素，保留规划作者提供的专名。</summary>
+        /// <exception cref="ArgumentException">地图尺度或游戏版本无效。</exception>
+        public static string DescribeAt(
+            MapPlan plan,
+            LayerVisibility layers,
+            WorldXZ cursor,
+            bool useChinese)
+        {
             if (plan == null || !layers.Visible)
             {
                 return "";
             }
-            return OverlayGeometry.Build(plan, layers).Inspector.DescribeAt(cursor);
+            return OverlayGeometry.Build(plan, layers).Inspector.DescribeAt(cursor, useChinese);
         }
 
         /// <summary>按类别、道路层次和距离依次决胜。先排除包围盒外的要素，避免逐帧重采样。</summary>
         public string DescribeAt(WorldXZ cursor)
+        {
+            return DescribeAt(cursor, true);
+        }
+
+        /// <summary>命中后直接取对应语言的缓存，鼠标轮询不拼接字符串。</summary>
+        public string DescribeAt(WorldXZ cursor, bool useChinese)
         {
             Target best = null;
             float nearest = float.MaxValue;
@@ -148,7 +169,7 @@ namespace SkylinesMapPlanner.Core
             {
                 return "";
             }
-            return best.Text;
+            return best.Text.Get(useChinese);
         }
 
         /// <summary>将光标投影到有限线段，端点外侧按端点距离判断，分区共用设施定位的奇偶规则。</summary>
@@ -180,17 +201,26 @@ namespace SkylinesMapPlanner.Core
             return best;
         }
 
-        private static string Name(string key)
+        private static string Name(string key, bool useChinese = true)
         {
-            if (key != null && Names.TryGetValue(key, out string name))
+            if (key != null && Names.TryGetValue(key, out PlannerText name))
             {
-                return name;
+                return name.Get(useChinese);
             }
-            return "未分类";
+            return new PlannerText("未分类", "Other").Get(useChinese);
         }
 
-        private static string Level(ElevationFilter grade)
+        private static string Level(ElevationFilter grade, bool useChinese = true)
         {
+            if (!useChinese)
+            {
+                switch (grade)
+                {
+                    case ElevationFilter.Underground: return "Tunnel";
+                    case ElevationFilter.Elevated: return "Elevated";
+                    default: return "Ground";
+                }
+            }
             switch (grade)
             {
                 case ElevationFilter.Underground: return "地下（下层）";
@@ -205,7 +235,8 @@ namespace SkylinesMapPlanner.Core
                 Priority.Junction,
                 new[] { point },
                 JunctionM,
-                "立交（" + Name(node.Kind) + "）：" + node.Name);
+                "立交（" + Name(node.Kind) + "）：" + node.Name,
+                Name(node.Kind, false) + " Interchange: " + node.Name);
         }
 
         internal void Mark(LandmarkFeature mark, WorldXZ point)
@@ -214,7 +245,8 @@ namespace SkylinesMapPlanner.Core
                 Priority.Mark,
                 new[] { point },
                 MarkM,
-                "地标（" + Name(mark.Kind) + "）：" + mark.Name);
+                "地标（" + Name(mark.Kind) + "）：" + mark.Name,
+                Name(mark.Kind, false) + ": " + mark.Name);
         }
 
         internal void Note(NotePin pin, WorldXZ point)
@@ -223,7 +255,8 @@ namespace SkylinesMapPlanner.Core
                 Priority.Mark,
                 new[] { point },
                 MarkM,
-                "提示：" + pin.Title);
+                "提示：" + pin.Title,
+                "Note: " + pin.Title);
         }
 
         internal void Zone(ZoneFeature zone, WorldXZ[] polygon, AssetFootprints area)
@@ -233,6 +266,7 @@ namespace SkylinesMapPlanner.Core
                 polygon,
                 0,
                 "分区（" + Name(zone.Category) + "）：" + zone.Name,
+                Name(zone.Category, false) + ": " + zone.Name,
                 zone: area);
         }
 
@@ -242,19 +276,22 @@ namespace SkylinesMapPlanner.Core
             WorldXZ[] path,
             CoordinateFrame frame)
         {
+            string english = Name(line.Mode, false) + " (" + Level(grade, false) + "): " + line.Name;
             string text = Name(line.Mode) + " · " + Level(grade) + "：" + line.Name;
             Add(
                 Priority.Transit,
                 path,
                 LineM,
-                text);
+                text,
+                english);
             foreach (Point2D stop in line.Stops)
             {
                 Add(
                     Priority.Station,
                     new[] { frame.ToWorldXZ(stop) },
                     StationM,
-                    text + "（站点）");
+                    text + "（站点）",
+                    english + " (stop)");
             }
         }
 
@@ -265,20 +302,31 @@ namespace SkylinesMapPlanner.Core
             float width)
         {
             string direction = "";
+            string travel = "";
             if (road.Oneway)
             {
                 direction = "单向 ";
+                travel = "one-way, ";
             }
             else if (road.Tier == "highway")
             {
                 direction = "双向 ";
+                travel = "two-way, ";
+            }
+            int count = CoordinateFrame.LaneCount(road);
+            string lanes = " lanes";
+            if (count == 1)
+            {
+                lanes = " lane";
             }
             Add(
                 Priority.Road,
                 path,
                 Math.Max(RoadM, width * RoadRatio),
                 Name(road.Tier) + " · " + Level(grade) + " · " + direction +
-                    CoordinateFrame.LaneCount(road) + " 车道 " + width + "m：" + road.Name,
+                    count + " 车道 " + width + "m：" + road.Name,
+                Name(road.Tier, false) + " (" + Level(grade, false) + ") · " + travel +
+                    count + lanes + ", " + width + " m: " + road.Name,
                 grade);
         }
 
@@ -288,6 +336,7 @@ namespace SkylinesMapPlanner.Core
             WorldXZ[] path,
             float radius,
             string text,
+            string english,
             ElevationFilter elevation = ElevationFilter.All,
             AssetFootprints zone = null)
         {
@@ -296,7 +345,7 @@ namespace SkylinesMapPlanner.Core
                 Rank = rank,
                 Path = path,
                 Zone = zone,
-                Text = text,
+                Text = new PlannerText(text, english),
                 Elevation = elevation,
                 RadiusSquared = radius * radius,
                 MinX = float.MaxValue,

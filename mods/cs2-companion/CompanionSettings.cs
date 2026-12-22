@@ -7,6 +7,7 @@ using Colossal.PSI.Environment;
 using Game.Input;
 using Game.Modding;
 using Game.Settings;
+using Game.SceneFlow;
 using Game.UI;
 using Game.UI.Localization;
 using Game.UI.Widgets;
@@ -81,7 +82,35 @@ namespace SkylinesMapPlanner.CS2
         private int version;
         private string city;
         private string workspace = "";
-        private string workspaceError;
+        private Exception workspaceError;
+
+        /// <summary>菜单、剪贴板和动态状态共用游戏当前语言，未选择区域时与英文兜底一致。</summary>
+        internal static bool IsChineseLocale()
+        {
+            var manager = GameManager.instance?.localizationManager;
+            return manager != null && PlannerText.IsChinese(manager.activeLocaleId);
+        }
+
+        /// <summary>只在语言实际变化时重建列表文字。主菜单没有渲染系统，也可通过设置版本触发。</summary>
+        private void SyncLanguage()
+        {
+            if (Session == null)
+            {
+                return;
+            }
+            bool chinese = IsChineseLocale();
+            if (Session.UseChinese != chinese)
+            {
+                Session.UseChinese = chinese;
+                version++;
+            }
+        }
+
+        private static PlannerText WorkspaceFailure(Exception error)
+        {
+            var reason = PlannerText.Error(error);
+            return new PlannerText("工作目录未更改：" + reason.Get(true), "Workspace unchanged. " + reason.Get(false));
+        }
         private bool exportPending;
         internal PlanSession Session { get; private set; }
 
@@ -100,12 +129,12 @@ namespace SkylinesMapPlanner.CS2
                 EnsureSession();
                 if (city == null)
                 {
-                    Session.Report("请先载入城市再导出地图");
+                    Session.Report("请先载入城市再导出地图", "Load a city before exporting a map.");
                 }
                 else
                 {
                     exportPending = true;
-                    Session.Report("正在导出当前地图…");
+                    Session.Report("正在导出当前地图…", "Exporting the current map…");
                 }
                 version++;
             }
@@ -141,14 +170,14 @@ namespace SkylinesMapPlanner.CS2
                 }
                 catch (Exception ex)
                 {
-                    string message = "工作目录未更改：" + ex.Message;
+                    UnityEngine.Debug.LogException(ex);
                     if (Session == null)
                     {
-                        workspaceError = message;
+                        workspaceError = ex;
                     }
                     else
                     {
-                        Session.Report(message);
+                        Session.Report(WorkspaceFailure(ex));
                     }
                 }
                 version++;
@@ -177,7 +206,9 @@ namespace SkylinesMapPlanner.CS2
                 EnsureSession();
                 if (workspace.Length == 0 && workspaceError == null)
                 {
-                    Session.Report("已恢复默认工作目录：" + Session.Storage.WorkspaceRoot);
+                    Session.Report(
+                        "已恢复默认工作目录：" + Session.Storage.WorkspaceRoot,
+                        "Default workspace restored: " + Session.Storage.WorkspaceRoot);
                 }
                 version++;
             }
@@ -192,7 +223,9 @@ namespace SkylinesMapPlanner.CS2
             {
                 UnityEngine.Application.OpenURL(OnlineGalleryClient.SiteOrigin);
                 EnsureSession();
-                Session.Report("已在浏览器打开官网：" + OnlineGalleryClient.SiteOrigin);
+                Session.Report(
+                    "已在浏览器打开官网：" + OnlineGalleryClient.SiteOrigin,
+                    "Opened website: " + OnlineGalleryClient.SiteOrigin);
                 version++;
             }
         }
@@ -317,12 +350,13 @@ namespace SkylinesMapPlanner.CS2
             {
                 if (workspaceError != null)
                 {
-                    return workspaceError;
+                    return WorkspaceFailure(workspaceError).Get(IsChineseLocale());
                 }
                 if (Session == null)
                 {
                     return "—";
                 }
+                SyncLanguage();
                 return Session.Status;
             }
             set { }
@@ -490,7 +524,11 @@ namespace SkylinesMapPlanner.CS2
         public bool IsReadOnly() => true;
 
         /// <summary>列表或状态发生变化才要求游戏重新查询值。</summary>
-        public int GetVersion() => version;
+        public int GetVersion()
+        {
+            SyncLanguage();
+            return version;
+        }
 
         /// <summary>只读取主线程已接收的摘要，原生菜单重绘和切换图层均不会发起请求。</summary>
         public DropdownItem<string>[] GetOnlinePlans()
@@ -498,14 +536,14 @@ namespace SkylinesMapPlanner.CS2
             EnsureSession();
             OnlinePlanSummary[] plans = Session.OnlinePlans;
             var items = new DropdownItem<string>[plans.Length + 1];
-            string hint = "请先搜索当前地图";
+            string hint = new PlannerText("请先搜索当前地图", "Search for this map first").Get(Session.UseChinese);
             if (Session.OnlineBusy)
             {
                 hint = Session.Status;
             }
             else if (plans.Length != 0)
             {
-                hint = "选择一份在线规划";
+                hint = new PlannerText("选择一份在线规划", "Choose an online plan").Get(Session.UseChinese);
             }
             items[0] = new DropdownItem<string> { value = "", displayName = LocalizedString.Value(hint) };
             for (int i = 0; i < plans.Length; i++)
@@ -514,7 +552,7 @@ namespace SkylinesMapPlanner.CS2
                 items[i + 1] = new DropdownItem<string>
                 {
                     value = plan.Id,
-                    displayName = LocalizedString.Value(plan.Title + " · " + plan.Author + " · " + plan.MapName)
+                    displayName = LocalizedString.Value(plan.Title + " · " + plan.AuthorLabel(Session.UseChinese) + " · " + plan.MapName)
                 };
             }
             return items;
@@ -527,7 +565,7 @@ namespace SkylinesMapPlanner.CS2
             EnsureSession();
             // 状态和预设变化也会让游戏重取选项，此处只读标题快照，不重复解析整批文件。
             var files = Session.VisibleEntries;
-            string hint = "请选择一份规划";
+            string hint = new PlannerText("请选择一份规划", "Choose a plan").Get(Session.UseChinese);
             if (files.Length == 0)
             {
                 hint = Session.EmptyMessage;
@@ -570,14 +608,14 @@ namespace SkylinesMapPlanner.CS2
 
         private void ReportElevation()
         {
-            string label = "全层";
+            var label = new PlannerText("全层", "All levels");
             switch (Session.Layers.Elevation)
             {
-                case ElevationFilter.Ground: label = "地面"; break;
-                case ElevationFilter.Elevated: label = "高架"; break;
-                case ElevationFilter.Underground: label = "地下"; break;
+                case ElevationFilter.Ground: label = new PlannerText("地面", "Ground"); break;
+                case ElevationFilter.Elevated: label = new PlannerText("高架", "Elevated"); break;
+                case ElevationFilter.Underground: label = new PlannerText("地下", "Underground"); break;
             }
-            Session.Report("当前高程层次：" + label);
+            Session.Report("当前高程层次：" + label.Get(true), "Elevation: " + label.Get(false));
             version++;
         }
 
@@ -626,6 +664,7 @@ namespace SkylinesMapPlanner.CS2
         {
             if (Session != null)
             {
+                SyncLanguage();
                 return;
             }
             var storage = CreateStorage(workspace);
@@ -635,9 +674,10 @@ namespace SkylinesMapPlanner.CS2
                 folder = MapSurveyExport.MapId("cs2", city);
             }
             Session = new PlanSession(storage, folder, mapName: city);
+            SyncLanguage();
             if (workspaceError != null)
             {
-                Session.Report(workspaceError);
+                Session.Report(WorkspaceFailure(workspaceError));
                 workspaceError = null;
             }
             SyncLayers();
@@ -673,6 +713,7 @@ namespace SkylinesMapPlanner.CS2
             {
                 return;
             }
+            SyncLanguage();
             if (Session.Update())
             {
                 if (Session.OnlineImported)
@@ -730,7 +771,8 @@ namespace SkylinesMapPlanner.CS2
                 catch (Exception ex)
                 {
                     UnityEngine.Debug.LogException(ex);
-                    Session.Report("导出失败：" + ex.Message);
+                    var error = PlannerText.Error(ex);
+                    Session.Report("导出失败：" + error.Get(true), "Export failed. " + error.Get(false));
                 }
                 version++;
             }
@@ -763,11 +805,12 @@ namespace SkylinesMapPlanner.CS2
 
         internal PlannerLocale(CompanionSettings settings, bool chinese)
         {
-            entries[settings.GetSettingsLocaleID()] = "天际线规划器";
-            entries[settings.GetBindingMapLocaleID()] = "天际线规划器";
+            string brand = new PlannerText(PlannerText.ChineseName, PlannerText.EnglishName).Get(chinese);
+            entries[settings.GetSettingsLocaleID()] = brand;
+            entries[settings.GetBindingMapLocaleID()] = brand;
             if (chinese)
             {
-                entries[settings.GetOptionTabLocaleID(CompanionSettings.Tab)] = "规划图";
+                entries[settings.GetOptionTabLocaleID(CompanionSettings.Tab)] = brand;
                 entries[settings.GetOptionGroupLocaleID(CompanionSettings.Sources)] = "1   导出当前地图去规划";
                 entries[settings.GetOptionGroupLocaleID(CompanionSettings.Plans)] = "2   选择或搜索规划";
                 entries[settings.GetOptionGroupLocaleID(CompanionSettings.Display)] = "快速开关与图层";
@@ -859,9 +902,7 @@ namespace SkylinesMapPlanner.CS2
             }
             else
             {
-                entries[settings.GetSettingsLocaleID()] = "Skylines Map Planner";
-                entries[settings.GetBindingMapLocaleID()] = "Skylines Map Planner";
-                entries[settings.GetOptionTabLocaleID(CompanionSettings.Tab)] = "Planner";
+                entries[settings.GetOptionTabLocaleID(CompanionSettings.Tab)] = brand;
                 entries[settings.GetOptionGroupLocaleID(CompanionSettings.Sources)] = "1   Export current map";
                 entries[settings.GetOptionGroupLocaleID(CompanionSettings.Plans)] = "2   Choose or search for plans";
                 entries[settings.GetOptionGroupLocaleID(CompanionSettings.Display)] = "Quick toggles & layers";
@@ -877,7 +918,7 @@ namespace SkylinesMapPlanner.CS2
                 entries[settings.GetBindingKeyLocaleID(Mod.CycleElevationAction)] = "Cycle elevation";
                 entries[settings.GetOptionLabelLocaleID(nameof(settings.ShortcutElevation))] = "Cycle elevation";
                 entries[settings.GetOptionDescLocaleID(nameof(settings.ShortcutElevation))] = "Ctrl+Shift+L cycles through all levels, ground, elevated and underground.";
-                entries[settings.GetOptionLabelLocaleID(nameof(settings.ToggleMaps))] = "Current map / All maps";
+                entries[settings.GetOptionLabelLocaleID(nameof(settings.ToggleMaps))] = "This map only / Show all maps";
                 entries[settings.GetOptionDescLocaleID(nameof(settings.ToggleMaps))] = "Show shared plans and other maps, or return to this map only.";
                 entries[settings.GetOptionLabelLocaleID(nameof(settings.LevelAll))] = "All levels";
                 entries[settings.GetOptionDescLocaleID(nameof(settings.LevelAll))] = "Ctrl+Shift+L cycles through all levels, ground, elevated and underground.";

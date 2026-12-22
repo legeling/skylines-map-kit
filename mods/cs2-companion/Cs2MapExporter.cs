@@ -30,9 +30,8 @@ namespace SkylinesMapPlanner.CS2
         }
 
         /// <summary>等待水面写入完成，在同一帧内采样真实高程、水深、交通网络并原子落盘。</summary>
-        /// <exception cref="InvalidOperationException">地形或水面尚未加载。</exception>
         /// <exception cref="System.IO.IOException">测绘目录无法写入。</exception>
-        internal static string Export(World world, PlanStorage storage, string name)
+        internal static PlannerText Export(World world, PlanStorage storage, string name)
         {
             var terrain = world.GetOrCreateSystemManaged<TerrainSystem>();
             var water = world.GetOrCreateSystemManaged<WaterSystem>();
@@ -41,7 +40,7 @@ namespace SkylinesMapPlanner.CS2
             dependencies.Complete();
             if (!heights.isCreated || !surface.isCreated)
             {
-                throw new InvalidOperationException("地形或水域尚未就绪，请在城市加载完成后再试");
+                return new PlannerText("地形或水域尚未就绪，请在城市加载完成后再试", "Wait for the city terrain and water to finish loading, then try again.");
             }
 
             var input = new MapExportInput("cs2", name, water.SeaLevel);
@@ -62,12 +61,13 @@ namespace SkylinesMapPlanner.CS2
             var saved = storage.SaveExportedMap(mapId, MapSurveyExport.BuildProjectJson(input));
             try
             {
-                string prompt = MapSurveyExport.BuildAgentPrompt(
+                string prompt = MapSurveyExport.BuildPrompt(
                     input.GameVersion,
                     name,
                     mapId,
                     saved.Path,
-                    storage.MapFolder(mapId));
+                    storage.MapFolder(mapId),
+                    CompanionSettings.IsChineseLocale());
                 // 仅在主循环触碰系统剪贴板；不允许后台搜索或下载改写玩家剪贴板。
 #if HAS_IMGUI
                 UnityEngine.GUIUtility.systemCopyBuffer = prompt;
@@ -76,12 +76,12 @@ namespace SkylinesMapPlanner.CS2
                 Type utility = Type.GetType("UnityEngine.GUIUtility, UnityEngine.IMGUIModule", true);
                 utility.GetProperty("systemCopyBuffer").SetValue(null, prompt, null);
 #endif
-                return saved.Message + "，已复制 AI 提示词！请粘贴给本地 AI 助手。 " + saved.Path;
+                return saved.ClipboardResult(true);
             }
             catch (Exception ex)
             {
                 UnityEngine.Debug.LogException(ex);
-                return saved.Message + "，未能复制提示词，请打开工作目录。 " + saved.Path;
+                return saved.ClipboardResult(false);
             }
         }
 

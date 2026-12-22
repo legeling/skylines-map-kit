@@ -349,6 +349,31 @@ namespace SkylinesMapPlanner.Core.Tests
             Assert.Single(storage.ScanInbox(Target));
         }
 
+        /// <summary>网络等待期间切换语言，返回结果和已下载的本图标签均使用最新语言。</summary>
+        [Fact]
+        public void LocaleFollowsSessionAcrossDownload()
+        {
+            var client = new OnlineGalleryClient(_ => Bytes(PlanTests.Share));
+            using var session = CreateSession(client);
+            session.UseChinese = false;
+            Assert.Contains("No plans for", session.EmptyMessage);
+            session.StartOnlineImport(Id);
+            Assert.Contains("Downloading", session.Status);
+            session.UseChinese = true;
+            Assert.Contains("正在下载", session.Status);
+            Consume(session);
+            Assert.Contains("当前规划", session.Status);
+            var scene = session.Scene;
+            string selected = session.Selected;
+            session.UseChinese = false;
+            Assert.Contains("Current plan", session.Status);
+            Assert.Equal("分享标题 [This map]", Assert.Single(session.VisibleEntries).DisplayLabel);
+            session.UseChinese = true;
+            Assert.Equal("分享标题 [本图]", Assert.Single(session.VisibleEntries).DisplayLabel);
+            Assert.Same(scene, session.Scene);
+            Assert.Equal(selected, session.Selected);
+        }
+
         private PlanSession CreateSession(OnlineGalleryClient client)
         {
             return new PlanSession(storage, Target, client);
