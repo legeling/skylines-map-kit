@@ -14,7 +14,7 @@ import {
   unpack,
 } from '../src/core/protocol/exchange';
 import { newProject } from '../src/core/projects';
-import { nodeIO, template } from '../tools/exchange';
+import { nodeIO, template } from '../src/cli/exchange';
 import { readFileSync } from 'node:fs';
 
 describe('smp-bundle v1', () => {
@@ -36,7 +36,7 @@ describe('smp-bundle v1', () => {
     expect(() => pixelCenter(game, 2048, 0, 2048)).toThrow();
   });
   it('开放 JSON Schema 与实现同步', () => {
-    expect(JSON.parse(readFileSync('protocol/smp-bundle-v1.schema.json', 'utf8'))).toEqual(
+    expect(JSON.parse(readFileSync('src/protocol/smp-bundle-v1.schema.json', 'utf8'))).toEqual(
       JSON.parse(JSON.stringify(bundleJsonSchema())),
     );
   });

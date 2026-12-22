@@ -1,15 +1,15 @@
-import { gameMap } from '../src/content/atlas/official';
-import { sheetProject } from '../src/content/game-maps/sheets';
-import { paintSheet } from '../src/content/game-maps/paint';
+import { gameMap } from '../content/atlas/official';
+import { sheetProject } from '../content/game-maps/sheets';
+import { paintSheet } from '../content/game-maps/paint';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { z } from 'zod';
 import { Files, selection, size } from './files';
-import { connectionsSchema, mapIdSchema, type Project } from '../src/core/schema';
-import { newProject, presetProject } from '../src/core/projects';
-import { SAMPLE_PRESETS } from '../src/core/presets';
-import { paintTerrain } from '../src/core/terrain-generator';
-import { bundleLimit, type Bundle, paintOrder } from '../src/core/protocol/schema';
-import { pngPrefix, checkAlpha } from '../src/core/protocol/png';
+import { connectionsSchema, mapIdSchema, type Project } from '../core/schema';
+import { newProject, presetProject } from '../core/projects';
+import { SAMPLE_PRESETS } from '../core/presets';
+import { paintTerrain } from '../core/terrain-generator';
+import { bundleLimit, type Bundle, paintOrder } from '../core/protocol/schema';
+import { pngPrefix, checkAlpha } from '../core/protocol/png';
 import {
   decodeBundle,
   packMap,
@@ -18,7 +18,7 @@ import {
   inspectBundle,
   unpack,
   type RasterIO,
-} from '../src/core/protocol/exchange';
+} from '../core/protocol/exchange';
 
 export const nodeIO: RasterIO = {
   create(side) {

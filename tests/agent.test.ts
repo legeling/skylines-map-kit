@@ -6,17 +6,17 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { expect, it } from 'vitest';
-import { bridge } from '../tools/bridge';
-import { discoverMaps } from '../tools/discover';
-import { Files } from '../tools/files';
-import { sendPlanToGame } from '../tools/game-io';
+import { bridge } from '../src/cli/bridge';
+import { discoverMaps } from '../src/cli/discover';
+import { Files } from '../src/cli/files';
+import { sendPlanToGame } from '../src/cli/game-io';
 import { SAMPLE_PRESETS } from '../src/core/presets';
 import { officialMaps } from '../src/content/atlas/official';
 import { heightProject } from './height-project';
 import { validatePlan } from '../src/core/schema';
 import { posterDimensions } from '../src/core/poster-renderer';
 
-const bin = resolve('bin/smp.mjs');
+const bin = resolve('src/cli/bin.mjs');
 const plan = SAMPLE_PRESETS[0]!.plan;
 
 /**

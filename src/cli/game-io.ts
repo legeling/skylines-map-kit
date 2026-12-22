@@ -2,9 +2,9 @@ import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
-import { extractNativeRoads } from '../src/core/planning';
-import { mapIdSchema, validatePlan } from '../src/core/schema';
-import type { GameVersion, MapPlan, RoadFeature } from '../src/types/planner';
+import { extractNativeRoads } from '../core/planning';
+import { mapIdSchema, validatePlan } from '../core/schema';
+import type { GameVersion, MapPlan, RoadFeature } from '../types/planner';
 import type { Files } from './files';
 import { planningProject } from './review';
 

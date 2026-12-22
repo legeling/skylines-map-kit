@@ -30,7 +30,7 @@ import { paintConstruction } from '../src/core/construction';
 import { pngURL } from '../src/core/protocol/png';
 import { encodeHeight } from '../src/core/terrain/height-png';
 import { shade } from '../src/core/terrain/shading';
-import { Files, patch, revise } from '../tools/files';
+import { Files, patch, revise } from '../src/cli/files';
 import type {
   LandmarkKind,
   MapPlan,
@@ -266,7 +266,7 @@ function changed(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
 async function civicPoster(root: string, out: string): Promise<void> {
   const { stdout } = await promisify(execFile)(
     process.execPath,
-    [resolve('bin/smp.mjs'), 'render', TEST.file, '--mode', 'showcase', '--sheet', 'civic', '--out', out],
+    [resolve('src/cli/bin.mjs'), 'render', TEST.file, '--mode', 'showcase', '--sheet', 'civic', '--out', out],
     { cwd: root },
   );
   const reply = JSON.parse(stdout);
@@ -322,7 +322,7 @@ describe('总规展板与游戏描红', () => {
             await promisify(execFile)(
               process.execPath,
               [
-                resolve('bin/smp.mjs'),
+                resolve('src/cli/bin.mjs'),
                 'render',
                 TEST.file,
                 '--mode',

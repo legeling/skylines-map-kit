@@ -1,0 +1,45 @@
+# Skylines Map Kit — Native Companion Mods
+
+[简体中文](README.md) | **English**
+
+This directory contains the native in-game companion mods, shared C# core library, and unit test suite for **Cities: Skylines (CS1, Steam Workshop)** and **Cities: Skylines II (CS2, Paradox Mods)**.
+
+## 3-Step Workflow
+
+- **Unified Workspace Directory**: `Documents\SkylinesMapPlanner\<cs1|cs2>\<mapId>\` (customizable and cleanable in Mod Options). Both exported real map surveys (`map.project.json`) and AI-generated plans (`*.smp.json`) live together per map.
+
+1. **One-Click Map Export & Universal AI Prompt**: Exports a 16-bit real heightmap, water mask, and native road/rail network to `map.project.json` (with automatic content deduplication) and copies a universal 3-step self-bootstrapping prompt for any local AI agent.
+2. **Active-Map Filtering & Built-in Online Showcase**: Automatically filters local plans to the active map (`Show All Maps` toggle available) and searches public builds directly on `https://skylines.lingxiaotian.com` with one-click download and an **Open Website** shortcut.
+3. **Elevation-Aware Overlay Rendering**: Distinct visual styles for elevated roads (white guardrails + pier ticks), ground roads (solid bands), and tunnels (dashed lines + portal bars) rendered in strict underground → ground → elevated order, paired with hatched zoning borders and elevation filters.
+
+## Directory Layout
+
+- `mods/SkylinesMapPlanner.Core/` — Shared pure C# 7.3 core library with zero third-party NuGet dependencies (compatible with `net35`/Mono 2.0 and `net472`): JSON parser, pure C# 16-bit PNG encoder, `project.json` exporter, 1:1 coordinate & curve math, elevation geometry, hover inspector, online gallery client, and storage manager.
+- `mods/SkylinesMapPlanner.Core.Tests/` — 120 xUnit tests covering 16-bit PNG encoding, water masks, map export deduplication, elevation filtering, hover inspection, active-map matching, and storage safety.
+- `mods/cs1-companion/` — CS1 Companion Mod (bottom-right draggable launcher button, pure native Colossal UI panel, live hover element inspector & legend, real map exporter, Options page; distributed via Steam Workshop AppID `255710` & GitHub Releases).
+- `mods/cs2-companion/` — CS2 Companion Mod (native `ModSetting` Options UI, real map exporter, terrain-conforming vector overlay renderer, customizable keybinds; distributed via Paradox Mods & GitHub Releases).
+
+## In-Game Controls
+
+- **CS1**:
+  - Bottom-right **Planner** button: left-click opens the panel, right-click toggles overlay visibility, drag to reposition.
+  - Hovering over any road, interchange, or zone displays a live identification bar; toggle the legend card or active-map filter directly in the panel.
+  - Shortcuts: `Ctrl+Shift+M` toggle panel, `Ctrl+Shift+H` toggle overlay, `Ctrl+Shift+0` cycle elevation layer (All / Underground / Ground / Elevated), `Ctrl+Shift+1~5` toggle individual layers, `Ctrl+Shift+G` toggle reference grid.
+- **CS2**:
+  - Open `Esc → Options → Skylines Map Planner` to export the current map, copy the AI prompt, search online plans, and switch presets or elevation filters.
+  - Shortcuts: `Ctrl+Shift+M` toggle overlay, `Ctrl+Shift+L` cycle elevation layer, `Ctrl+Shift+1~5` toggle individual layers, `Ctrl+Shift+G` toggle reference grid (all rebindable).
+
+## Building & Testing Locally
+
+```bash
+# Run all 120 core unit tests
+dotnet test mods/SkylinesMapPlanner.Core.Tests -c Release
+```
+
+```powershell
+# Build & install CS1 Companion Mod (Windows)
+.\mods\cs1-companion\build-cs1.ps1
+
+# Build & install CS2 Companion Mod (Windows)
+.\mods\cs2-companion\build-cs2.ps1
+```

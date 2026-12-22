@@ -23,10 +23,10 @@ import { bytesToBase64, describeWindDirection, encodeWaterMask } from '../src/co
 import { encodeHeight } from '../src/core/terrain/height-png';
 import type { Project } from '../src/core/schema';
 import type { Point2D, ZoneFeature } from '../src/types/planner';
-import { discoverMaps } from '../tools/discover';
-import { Files } from '../tools/files';
-import { saveStreets } from '../tools/plan-ops';
-import { renderReview } from '../tools/review';
+import { discoverMaps } from '../src/cli/discover';
+import { Files } from '../src/cli/files';
+import { saveStreets } from '../src/cli/plan-ops';
+import { renderReview } from '../src/cli/review';
 
 const fixture = Object.freeze({
   side: 20,
@@ -473,7 +473,7 @@ it('轻量发现忽略世界内容和损坏文件，区分 CRP 尾部、地图�
 it('五个 CLI 命令、局部复核、全层叠图与输出防覆盖', async () => {
   const root = await mkdtemp(join(tmpdir(), 'smp-review-'));
   const files = new Files(root);
-  const bin = resolve('bin/smp.mjs');
+  const bin = resolve('src/cli/bin.mjs');
   const run = async (...args: string[]): Promise<string> =>
     (await promisify(execFile)(process.execPath, [bin, ...args], { cwd: root })).stdout;
   try {
@@ -852,7 +852,7 @@ it(
     const cwd = await mkdtemp(join(tmpdir(), 'smp-street-'));
     const file = 'source.json';
     const out = 'planned.json';
-    const bin = resolve('bin/smp.mjs');
+    const bin = resolve('src/cli/bin.mjs');
     const run = (...args: string[]): Promise<{ stdout: string }> =>
       promisify(execFile)(process.execPath, [bin, 'generate-streets', ...args], { cwd });
     try {

@@ -6,8 +6,8 @@ import {
   maxGameBytes,
   readArchiveMetadataOnly,
   type GameArchiveMetadata,
-} from '../src/core/cok/archive';
-import { mapBundleSchema } from '../src/core/protocol/schema';
+} from '../core/cok/archive';
+import { mapBundleSchema } from '../core/protocol/schema';
 
 const scan = Object.freeze({
   window: 16 * 1024,

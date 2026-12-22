@@ -12,7 +12,7 @@ const SEA = Object.freeze({
   bundleFile: 'cli.cjs',
   configFile: 'sea-config.json',
   addonFile: 'skia.node',
-  entryFile: 'tools/cli.ts',
+  entryFile: 'src/cli/cli.ts',
   canvasPkg: '@napi-rs/canvas',
   bindingFilter: /@napi-rs[\\/]canvas[\\/]js-binding(\.js)?$/,
 });
@@ -54,7 +54,7 @@ async function resolveCanvasAddon(): Promise<string> {
 }
 
 /**
- * 将 `tools/cli.ts` 打包为免 Node.js 环境的独立单文件二进制（伴随单文件 `skia.node`）。
+ * 将 `src/cli/cli.ts` 打包为免 Node.js 环境的独立单文件二进制（伴随单文件 `skia.node`）。
  * 依赖 Node.js 25.5+ 内置 `--build-sea`。
  * @throws 打包、生成可执行文件或签名失败时抛出错误。
  */

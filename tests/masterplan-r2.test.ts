@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
-import { Files } from '../tools/files';
-import { saveDistricts } from '../tools/plan-ops';
+import { Files } from '../src/cli/files';
+import { saveDistricts } from '../src/cli/plan-ops';
 import { validPath } from '../src/core/plan-geometry';
 import {
   analyzeCoverage,
@@ -546,7 +546,7 @@ it(
     const file = 'input.json';
     const seedsFile = 'seeds.json';
     const seeds = [seed('a', 'office', 100, 100), seed('b', 'park', 800, 900)];
-    const bin = resolve('bin/smp.mjs');
+    const bin = resolve('src/cli/bin.mjs');
     const run = async (...args: string[]): Promise<string> =>
       (await promisify(execFile)(process.execPath, [bin, ...args], { cwd })).stdout;
     try {

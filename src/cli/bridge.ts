@@ -1,7 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { mapIdSchema, validatePlan, type Project } from '../src/core/schema';
-import type { MapPlan } from '../src/types/planner';
+import { mapIdSchema, validatePlan, type Project } from '../core/schema';
+import type { MapPlan } from '../types/planner';
 export const defaultPort = 4777;
 
 export function bridge(): Server {

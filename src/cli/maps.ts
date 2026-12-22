@@ -1,12 +1,12 @@
 import { z } from 'zod';
-import { officialMaps } from '../src/content/atlas/official';
-import { sheetCaption } from '../src/content/game-maps/sheets';
-import { SAMPLE_PRESETS } from '../src/core/presets';
-import { type Manifest, buildKit, kitLimit, readKit } from '../src/core/terrain/package';
-import { kitOverlay } from '../src/core/terrain/ink';
-import type { RasterIO } from '../src/core/protocol/exchange';
+import { officialMaps } from '../content/atlas/official';
+import { sheetCaption } from '../content/game-maps/sheets';
+import { SAMPLE_PRESETS } from '../core/presets';
+import { type Manifest, buildKit, kitLimit, readKit } from '../core/terrain/package';
+import { kitOverlay } from '../core/terrain/ink';
+import type { RasterIO } from '../core/protocol/exchange';
 import type { Files } from './files';
-import type { Project } from '../src/core/schema';
+import type { Project } from '../core/schema';
 
 interface CatalogItem {
   id: string;

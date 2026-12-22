@@ -1,23 +1,23 @@
 import { readFile, writeFile, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { decodeHeight } from '../src/core/terrain/height-png';
-import { shade } from '../src/core/terrain/shading';
-import { localRange } from '../src/core/terrain/grid';
+import { decodeHeight } from '../core/terrain/height-png';
+import { shade } from '../core/terrain/shading';
+import { localRange } from '../core/terrain/grid';
 import { createCanvas, loadImage, ImageData } from '@napi-rs/canvas';
 import { z } from 'zod';
-import { createDefaultLayers } from '../src/core/presets';
-import { requireInk } from '../src/core/renderer';
-import { paintCalibration, paintConstruction } from '../src/core/construction';
+import { createDefaultLayers } from '../core/presets';
+import { requireInk } from '../core/renderer';
+import { paintCalibration, paintConstruction } from '../core/construction';
 import {
   posterDimensions,
   posterSheetSchema,
   renderShowcasePoster,
-} from '../src/core/poster-renderer';
-import { decodeWaterMask } from '../src/core/survey';
-import { isSample } from '../src/core/surfaces';
-import { readDocument, validatePlan, groups, blueprintIds } from '../src/core/schema';
-import { parseGeoJsonOverlay } from '../src/core/geojson-parser';
-import type { MapPlan, GeoJsonOverlay } from '../src/types/planner';
+} from '../core/poster-renderer';
+import { decodeWaterMask } from '../core/survey';
+import { isSample } from '../core/surfaces';
+import { readDocument, validatePlan, groups, blueprintIds } from '../core/schema';
+import { parseGeoJsonOverlay } from '../core/geojson-parser';
+import type { MapPlan, GeoJsonOverlay } from '../types/planner';
 
 export const mode = z.enum(['cs2', 'cs1', 'showcase', 'calibration']);
 export const size = z.union([z.literal(2048), z.literal(4096)]);
@@ -147,8 +147,8 @@ export class Files {
   }
   async document(path: string): Promise<ReturnType<typeof readDocument>> {
     if (extname(path).toLowerCase() === '.cok') {
-      const { maxGameBytes } = await import('../src/core/cok/archive');
-      const { readGameMap } = await import('../src/core/cok/project');
+      const { maxGameBytes } = await import('../core/cok/archive');
+      const { readGameMap } = await import('../core/cok/project');
       const project = await readGameMap(
         await this.read(path, ['.cok'], maxGameBytes),
         basename(path),

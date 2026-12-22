@@ -1,18 +1,18 @@
-import { posterSheetSchema } from '../src/core/poster-renderer';
+import { posterSheetSchema } from '../core/poster-renderer';
 import { catalog, mapOptions, mapAction } from './maps';
-import { readKit, kitLimit } from '../src/core/terrain/package';
+import { readKit, kitLimit } from '../core/terrain/package';
 import { template, nodeIO, pack, extract, packOptions, unpackOptions } from './exchange';
-import { bundleJsonSchema } from '../src/core/protocol/schema';
-import { cartoPrompt } from '../src/core/geojson-parser';
+import { bundleJsonSchema } from '../core/protocol/schema';
+import { cartoPrompt } from '../core/geojson-parser';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { Files, mode, patch, revise, selection, size } from './files';
 import { defaultPort, bridge, push } from './bridge';
 import { promptSpec, saveDistricts, saveStreets } from './plan-ops';
-import { planSchema } from '../src/core/schema';
-import { SAMPLE_PRESETS } from '../src/core/presets';
-import { buildPlanningPrompt, PLANNER_SYSTEM_PROMPT } from '../src/core/prompt-builder';
-import { generateMapPlanViaAi } from '../src/core/ai-client';
+import { planSchema } from '../core/schema';
+import { SAMPLE_PRESETS } from '../core/presets';
+import { buildPlanningPrompt, PLANNER_SYSTEM_PROMPT } from '../core/prompt-builder';
+import { generateMapPlanViaAi } from '../core/ai-client';
 import {
   analyzeMap,
   auditModeSchema,
@@ -20,8 +20,8 @@ import {
   probeMap,
   terraformingSchema,
   type Region,
-} from '../src/core/planning';
-import type { Point2D } from '../src/types/planner';
+} from '../core/planning';
+import type { Point2D } from '../types/planner';
 import { discoverMaps } from './discover';
 import { saveNativeRoads, sendPlanToGame } from './game-io';
 import { planningProject, renderReview, reviewSchema } from './review';

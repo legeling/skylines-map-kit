@@ -3,7 +3,7 @@ import { zipSync, unzipSync, strFromU8, strToU8, zlibSync } from 'fflate';
 import { heightProject } from './height-project';
 import { projectSchema } from '../src/core/schema';
 import { packMap, unpack } from '../src/core/protocol/exchange';
-import { nodeIO } from '../tools/exchange';
+import { nodeIO } from '../src/cli/exchange';
 import { newProject } from '../src/core/projects';
 import { decodeHeight, encodeHeight } from '../src/core/terrain/height-png';
 import { worldGrid, resizeGrid, atUV, fromMetres, type Relief } from '../src/core/terrain/grid';

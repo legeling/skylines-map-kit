@@ -4,8 +4,8 @@ import {
   generateDistrictsSchema,
   generateLocalStreets,
   type DistrictResult,
-} from '../src/core/planning';
-import { validatePlan } from '../src/core/schema';
+} from '../core/planning';
+import { validatePlan } from '../core/schema';
 import type { Files } from './files';
 import { planningProject } from './review';
 

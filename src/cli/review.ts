@@ -6,18 +6,18 @@ import {
   type Canvas,
 } from '@napi-rs/canvas';
 import { z } from 'zod';
-import { fullMap, regionSchema, units, buildRelief, type Region } from '../src/core/planning';
-import { createDefaultLayers } from '../src/core/presets';
-import { layerSettings } from '../src/core/projects';
-import { renderBlueprint } from '../src/core/renderer';
-import { drawGeoJsonOverlay } from '../src/core/renderer-overlays';
-import { colors, probeAt } from '../src/core/terrain/analysis';
-import { atUV, type Relief } from '../src/core/terrain/grid';
-import { shade } from '../src/core/terrain/shading';
-import { connectionSchema, type Project } from '../src/core/schema';
-import { drawWindField, drawResourceHeatmap, resourceChannels } from '../src/core/survey-overlay';
-import { describeWindDirection, type WindSurvey } from '../src/core/survey';
-import type { MapPlan, Point2D } from '../src/types/planner';
+import { fullMap, regionSchema, units, buildRelief, type Region } from '../core/planning';
+import { createDefaultLayers } from '../core/presets';
+import { layerSettings } from '../core/projects';
+import { renderBlueprint } from '../core/renderer';
+import { drawGeoJsonOverlay } from '../core/renderer-overlays';
+import { colors, probeAt } from '../core/terrain/analysis';
+import { atUV, type Relief } from '../core/terrain/grid';
+import { shade } from '../core/terrain/shading';
+import { connectionSchema, type Project } from '../core/schema';
+import { drawWindField, drawResourceHeatmap, resourceChannels } from '../core/survey-overlay';
+import { describeWindDirection, type WindSurvey } from '../core/survey';
+import type { MapPlan, Point2D } from '../types/planner';
 import type { Files } from './files';
 
 const layout = Object.freeze({

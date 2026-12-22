@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { drawLabels } from '../src/core/cartography';
 import { blankPlan } from '../src/core/projects';
 import { createDefaultLayers } from '../src/core/presets';
-import { nodeIO } from '../tools/exchange';
+import { nodeIO } from '../src/cli/exchange';
 import type { Point2D } from '../src/types/planner';
 
 // Measure rendered label pixels independently of the layout algorithm.

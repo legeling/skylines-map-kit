@@ -1,5 +1,5 @@
 /**
- * pnpm exec tsx tools/extract-cs2-maps.ts --input Maps --out packs [--names names.json]
+ * pnpm exec tsx src/cli/extract-cs2-maps.ts --input Maps --out packs [--names names.json]
  * 命名表按文件名、内部名或官方键索引，例如
  * {"Plains.cok":{"en":"Sweeping Plains","zh":"无垠平原","pack":{"en":"Base Game","zh":"基础游戏"}}}
  * 新地图需给出双语 pack，可指定 officialKey 和 terrainTags，已知地图自动补齐包名和标签。
@@ -11,31 +11,31 @@ import { parseArgs } from 'node:util';
 import { createCanvas, ImageData, type SKRSContext2D } from '@napi-rs/canvas';
 import { unzipSync } from 'fflate';
 import { z } from 'zod';
-import { basePack } from '../src/content/game-maps/entries';
-import { sequel } from '../src/content/game-maps/sequel';
-import { maxGameBytes, readArchive, type GameArchive } from '../src/core/cok/archive';
-import { network } from '../src/core/cok/network';
-import { gameDepth, gameResources, gameWind, topography } from '../src/core/cok/terrain';
-import { readWorld } from '../src/core/cok/world';
+import { basePack } from '../content/game-maps/entries';
+import { sequel } from '../content/game-maps/sequel';
+import { maxGameBytes, readArchive, type GameArchive } from '../core/cok/archive';
+import { network } from '../core/cok/network';
+import { gameDepth, gameResources, gameWind, topography } from '../core/cok/terrain';
+import { readWorld } from '../core/cok/world';
 import {
   computeMapFingerprint,
   computeTerrainFingerprint,
   sha256Hex,
-} from '../src/core/map-fingerprint';
+} from '../core/map-fingerprint';
 import {
   realMapManifestEntrySchema,
   realMapManifestSchema,
   realMapMetaSchema,
   type RealMapManifestEntry,
   type RealMapMeta,
-} from '../src/core/map-pack';
-import { SPAN_M } from '../src/core/protocol/coordinates';
-import { GAME_GRID } from '../src/core/scale';
-import { decodeWaterMask } from '../src/core/survey';
-import type { HeightGrid, Relief } from '../src/core/terrain/grid';
-import { encodeHeight } from '../src/core/terrain/height-png';
-import { shade } from '../src/core/terrain/shading';
-import type { GeoJsonOverlay } from '../src/types/planner';
+} from '../core/map-pack';
+import { SPAN_M } from '../core/protocol/coordinates';
+import { GAME_GRID } from '../core/scale';
+import { decodeWaterMask } from '../core/survey';
+import type { HeightGrid, Relief } from '../core/terrain/grid';
+import { encodeHeight } from '../core/terrain/height-png';
+import { shade } from '../core/terrain/shading';
+import type { GeoJsonOverlay } from '../types/planner';
 
 const OUTPUT = Object.freeze({
   prefix: 'cs2-',
@@ -416,7 +416,7 @@ async function main(): Promise<void> {
   });
   if (!values.input || !values.out) {
     throw new Error(
-      '用法：pnpm exec tsx tools/extract-cs2-maps.ts --input Maps --out packs [--names names.json]',
+      '用法：pnpm exec tsx src/cli/extract-cs2-maps.ts --input Maps --out packs [--names names.json]',
     );
   }
   const names: Names = new Map();
