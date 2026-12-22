@@ -72,6 +72,14 @@ namespace SkylinesMapPlanner.Core.Tests
             Assert.Contains("Step 1", en);
             Assert.Contains("Step 2", en);
             Assert.Contains("Step 3", en);
+            Assert.Contains("必须渲染并在最终回复中直接展示两张高清预览图", zh);
+            Assert.Contains("display both high-resolution previews directly in your final reply", en);
+            foreach (string prompt in new[] { zh, en })
+            {
+                Assert.Contains("smp render planned.json --mode showcase --sheet master --out masterplan-overview.png", prompt);
+                Assert.Contains("smp review planned.json --region", prompt);
+                Assert.Contains("--out starter-detail.png", prompt);
+            }
             Assert.Contains("skills/" + game + "-map-planner/SKILL.md", en);
             Assert.Contains("install.ps1 | iex", en);
             Assert.Contains("install.sh | sh", en);

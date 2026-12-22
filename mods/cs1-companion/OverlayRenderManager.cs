@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.Reflection;
 using ColossalFramework;
@@ -15,6 +16,16 @@ namespace SkylinesMapPlanner.CS1
     {
         private const float MinimumY = -100000f;
         private const float MaximumY = 100000f;
+        private const int SegmentBudget = 1800;
+        private static readonly Vector2[] ViewCorners =
+        {
+            Vector2.zero,
+            Vector2.right,
+            Vector2.up,
+            Vector2.one
+        };
+        private readonly List<int> visibleLines = new List<int>(SegmentBudget);
+        private readonly List<int> visibleRings = new List<int>();
         private const float DiameterFactor = 2f;
         private const BindingFlags RegistryFlags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static;
         private bool attached;
@@ -76,14 +87,24 @@ namespace SkylinesMapPlanner.CS1
                 return;
             }
             OverlayScene scene = session.Scene;
-            var effect = RenderManager.instance.OverlayEffect;
-            // 按构建顺序穿插站点与立交，避免地下圆圈最后绘制而盖住桥面。
-            int circleIndex = 0;
-            for (int i = 0; i <= scene.Segments.Length; i++)
+            QueryView(scene, cameraInfo);
+            if (visibleLines.Count == 0 && visibleRings.Count == 0)
             {
-                while (circleIndex < scene.Circles.Length && scene.Circles[circleIndex].BeforeSegment == i)
+                return;
+            }
+            var effect = RenderManager.instance.OverlayEffect;
+            // 裁剪后相邻可见索引不再连续，跳过的线段之前的圆圈也要按原顺序提交。
+            int circleIndex = 0;
+            for (int i = 0; i <= visibleLines.Count; i++)
+            {
+                int nextLine = scene.Segments.Length;
+                if (i < visibleLines.Count)
                 {
-                    OverlayCircle circle = scene.Circles[circleIndex++];
+                    nextLine = visibleLines[i];
+                }
+                while (circleIndex < visibleRings.Count && scene.Circles[visibleRings[circleIndex]].BeforeSegment <= nextLine)
+                {
+                    OverlayCircle circle = scene.Circles[visibleRings[circleIndex++]];
                     effect.DrawCircle(
                         cameraInfo,
                         Tint(circle.Color),
@@ -94,11 +115,11 @@ namespace SkylinesMapPlanner.CS1
                         false,
                         true);
                 }
-                if (i == scene.Segments.Length)
+                if (i == visibleLines.Count)
                 {
                     break;
                 }
-                OverlaySegment line = scene.Segments[i];
+                OverlaySegment line = scene.Segments[nextLine];
                 float dash = 0f;
                 if (line.Dashed)
                 {
@@ -115,6 +136,38 @@ namespace SkylinesMapPlanner.CS1
                     false,
                     true);
             }
+        }
+
+        /// <summary>只投影视口四角，不创建视锥平面数组。相机离地高度决定是否需要查询细节桶。</summary>
+        private void QueryView(OverlayScene scene, RenderManager.CameraInfo cameraInfo)
+        {
+            Camera camera = cameraInfo.m_camera;
+            var view = new OverlayViewport();
+            float height = 0;
+            if (camera != null)
+            {
+                Vector3 position = cameraInfo.m_position;
+                float ground = TerrainManager.instance.SampleRawHeightSmooth(position);
+                height = position.y - ground;
+                float near = camera.nearClipPlane;
+                float far = camera.farClipPlane;
+                foreach (Vector2 corner in ViewCorners)
+                {
+                    Vector3 a = camera.ViewportToWorldPoint(new Vector3(corner.x, corner.y, near));
+                    Vector3 b = camera.ViewportToWorldPoint(new Vector3(corner.x, corner.y, far));
+                    view.Include(
+                        new WorldXZ(a.x, a.z),
+                        new WorldXZ(b.x, b.z),
+                        a.y - ground,
+                        b.y - ground);
+                }
+            }
+            view.Query(
+                scene,
+                height,
+                SegmentBudget,
+                visibleLines,
+                visibleRings);
         }
 
         private static Color Tint(OverlayColor color)

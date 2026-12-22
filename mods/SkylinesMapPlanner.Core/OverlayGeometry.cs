@@ -33,6 +33,7 @@ namespace SkylinesMapPlanner.Core
         public string Layer;
         public ElevationFilter Elevation;
         public bool Dashed;
+        public bool DetailOnly;
     }
 
     /// <summary>原生叠加层圆圈，两端适配器负责将半径转为直径。</summary>
@@ -48,7 +49,7 @@ namespace SkylinesMapPlanner.Core
     }
 
     /// <summary>缓存的连续图元数组，两代渲染器按索引读取，无需逐帧筛选分配。</summary>
-    public sealed class OverlayScene
+    public sealed partial class OverlayScene
     {
         public readonly OverlaySegment[] Segments;
         public readonly OverlayCircle[] Circles;
@@ -58,11 +59,13 @@ namespace SkylinesMapPlanner.Core
         internal OverlayScene(
             List<OverlaySegment> segments,
             List<OverlayCircle> circles,
-            PlanInspector inspector)
+            PlanInspector inspector,
+            float spanM)
         {
             Inspector = inspector;
             Segments = segments.ToArray();
             Circles = circles.ToArray();
+            index = new OverlaySpatialIndex(Segments, Circles, spanM);
         }
     }
 
@@ -76,6 +79,7 @@ namespace SkylinesMapPlanner.Core
         private const int Warning = 0xff3b3b;
         private const int Note = 0xf8fafc;
         private const int Ramp = 0xffb04d;
+        private const float LocalAlpha = 0.65f;
         private const float BandAlpha = 0.38f;
         private const int GuardColor = 0xf8fafc;
         private const float GuardM = 1.5f;
@@ -185,6 +189,7 @@ namespace SkylinesMapPlanner.Core
         private readonly float opacity;
         private readonly PlanInspector inspector = new PlanInspector();
         private ElevationFilter elevation;
+        private bool detailOnly;
         private string layer;
 
         private OverlayGeometry(MapPlan plan, float opacity)
@@ -221,7 +226,11 @@ namespace SkylinesMapPlanner.Core
                     anchors,
                     ElevationFilter.Elevated);
             }
-            return new OverlayScene(g.segments, g.circles, g.inspector);
+            return new OverlayScene(
+                g.segments,
+                g.circles,
+                g.inspector,
+                g.frame.SpanM);
         }
 
         /// <summary>按实际叠放次序分批绘制。命中信息随可见图元生成，隐藏层不会截获鼠标。</summary>
@@ -277,7 +286,11 @@ namespace SkylinesMapPlanner.Core
             var layers = new LayerVisibility { Opacity = opacity };
             var g = new OverlayGeometry(plan, layers.Opacity);
             g.Calibration();
-            return new OverlayScene(g.segments, g.circles, g.inspector);
+            return new OverlayScene(
+                g.segments,
+                g.circles,
+                g.inspector,
+                g.frame.SpanM);
         }
 
         /// <summary>共享控制点和立交节点不可倒角内收，否则相交道路会出现缝隙。</summary>
@@ -330,11 +343,13 @@ namespace SkylinesMapPlanner.Core
                     road,
                     anchors);
                 float width = CoordinateFrame.PhysicalRoadWidthM(road);
+                detailOnly = road.Tier == "local";
                 Route(
                     points,
                     width,
                     CenterM,
                     RoadColors[road.Tier]);
+                detailOnly = false;
                 inspector.Road(
                     road,
                     elevation,
@@ -352,6 +367,16 @@ namespace SkylinesMapPlanner.Core
         {
             if (points.Length < 2)
             {
+                return;
+            }
+            // 地面支路只保留真实宽度的单带。高架与隧道仍需要护栏和洞口区分层次。
+            if (detailOnly && elevation == ElevationFilter.Ground)
+            {
+                Stroke(
+                    points,
+                    width,
+                    rgb,
+                    alpha: LocalAlpha);
                 return;
             }
             bool tunnel = elevation == ElevationFilter.Underground;
@@ -397,7 +422,8 @@ namespace SkylinesMapPlanner.Core
                 {
                     continue;
                 }
-                WorldXZ direction = edge.Scale(1 / length);
+                // 合并共线边后跨度可能很长。分量直接相除可让轴向单位向量精确为 ±1，护栏不漂移。
+                WorldXZ direction = new WorldXZ(edge.X / length, edge.Z / length);
                 WorldXZ normal = direction.Left;
                 if (i == 1)
                 {
@@ -445,7 +471,8 @@ namespace SkylinesMapPlanner.Core
                         a.Add(direction.Scale(remaining)),
                         normal.Scale(half),
                         GuardM,
-                        color);
+                        color,
+                        isPier: true);
                     remaining += PierPitchM;
                 }
                 remaining -= length;
@@ -477,13 +504,15 @@ namespace SkylinesMapPlanner.Core
             WorldXZ center,
             WorldXZ offset,
             float width,
-            OverlayColor color)
+            OverlayColor color,
+            bool isPier = false)
         {
             Line(
                 center.Sub(offset),
                 center.Add(offset),
                 width,
-                color);
+                color,
+                detail: isPier);
         }
 
         /// <summary>在 x-z 常量线上做半开边相交测试，顶点只计一次，凹多边形的空隙不填色。</summary>
@@ -524,7 +553,8 @@ namespace SkylinesMapPlanner.Core
                         new WorldXZ(hits[j - 1], hits[j - 1] - scan),
                         new WorldXZ(hits[j], hits[j] - scan),
                         HatchWidthM,
-                        color);
+                        color,
+                        detail: true);
                     budget--;
                 }
             }
@@ -746,7 +776,8 @@ namespace SkylinesMapPlanner.Core
             WorldXZ b,
             float width,
             OverlayColor color,
-            bool dashed = false)
+            bool dashed = false,
+            bool detail = false)
         {
             if (a.X == b.X && a.Z == b.Z)
             {
@@ -760,6 +791,7 @@ namespace SkylinesMapPlanner.Core
                 Color = color,
                 Elevation = elevation,
                 Layer = layer,
+                DetailOnly = detailOnly || detail,
                 Dashed = dashed
             });
         }

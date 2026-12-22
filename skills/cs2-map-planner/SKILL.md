@@ -121,6 +121,13 @@ metadata:
 
 交付可编辑的完整工程备份 `project.json`、轻量分享 `plan.json`、`overlay-bundle`、总规全景/交通/产业/居住公服展板、起步区和关键节点放大图，以及分期城市建设方案书。玩家把 `project.json` 或 `plan.json` 拖进天际线规划器官网工作台即可在 **3D 白模 / 2D 蓝图 / 总规展板** 实时查看并导出高清图；使用游戏内天际线规划器 Mod 时，直接运行 `smp send-to-game planned.json` 将轻量 `*.smp.json` 写入统一工作目录，回到游戏点选即可贴地施工。只报告真实生成和检查过的结果。
 
+### 最终汇报必含可视化成果（硬性要求）
+
+向玩家交付最终结果时，**严禁只发纯文字方案和 JSON 路径**，必须先渲染并**在最终回复或展示型 Artifact 中直接展示以下两张高清预览图**（同时列出完整绝对路径）：
+
+1. **终局规划全景图**：运行 `smp render planned.json --mode showcase --sheet master --out <地图目录>/masterplan-overview.png` 生成，并在汇报中直接展示该图；
+2. **起步区施工详图**：针对起步核心区坐标范围运行 `smp review planned.json --region <x1,y1,x2,y2> --out <地图目录>/starter-detail.png` 生成放大施工图，并在汇报中直接展示该图（如有复杂立交枢纽，可额外附 1 张枢纽放大图）。
+
 ### 统一工作目录与清理说明
 
 - **默认统一工作目录**（动态按当前系统用户主目录解析，可在天际线规划器 Mod 选项中自定义）：

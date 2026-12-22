@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Colossal.Mathematics;
 using Colossal.Serialization.Entities;
 using Game;
@@ -46,6 +47,16 @@ namespace SkylinesMapPlanner.CS2
     /// <summary>在原生渲染阶段提交已缓存的施工图，地形高程随地形编辑实时更新。</summary>
     public partial class OverlayRenderJobSystem : GameSystemBase
     {
+        private const int SegmentBudget = 4500;
+        private static readonly Vector2[] ViewCorners =
+        {
+            Vector2.zero,
+            Vector2.right,
+            Vector2.up,
+            Vector2.one
+        };
+        private readonly List<int> visibleLines = new List<int>(SegmentBudget);
+        private readonly List<int> visibleRings = new List<int>();
         private const float DiameterFactor = 2f;
         private const float RingWidthM = 2f;
         private const float NoOutline = 0f;
@@ -75,15 +86,27 @@ namespace SkylinesMapPlanner.CS2
             {
                 return;
             }
+            QueryView(scene, ref heightData);
+            if (visibleLines.Count == 0 && visibleRings.Count == 0)
+            {
+                return;
+            }
             OverlayRenderSystem.Buffer buffer = overlay.GetBuffer(out var dependencies);
             dependencies.Complete();
-            // 按构建顺序穿插站点与立交，避免地下圆圈最后绘制而盖住桥面。
+            // 裁剪后相邻可见索引不再连续，跳过的线段之前的圆圈也要按原顺序提交。
+            // 连续折线复用上一段的终点。只在当前帧内缓存，地形编辑后仍实时贴地。
+            float3 previousEnd = default(float3);
             int circleIndex = 0;
-            for (int i = 0; i <= scene.Segments.Length; i++)
+            for (int i = 0; i <= visibleLines.Count; i++)
             {
-                while (circleIndex < scene.Circles.Length && scene.Circles[circleIndex].BeforeSegment == i)
+                int nextLine = scene.Segments.Length;
+                if (i < visibleLines.Count)
                 {
-                    var ring = scene.Circles[circleIndex++];
+                    nextLine = visibleLines[i];
+                }
+                while (circleIndex < visibleRings.Count && scene.Circles[visibleRings[circleIndex]].BeforeSegment <= nextLine)
+                {
+                    var ring = scene.Circles[visibleRings[circleIndex++]];
                     buffer.DrawCircle(
                         Tint(ring.Color),
                         Color.clear,
@@ -93,15 +116,19 @@ namespace SkylinesMapPlanner.CS2
                         Sample(ref heightData, ring.Center),
                         ring.RadiusM * DiameterFactor);
                 }
-                if (i == scene.Segments.Length)
+                if (i == visibleLines.Count)
                 {
                     break;
                 }
-                var line = scene.Segments[i];
+                var line = scene.Segments[nextLine];
                 Color color = Tint(line.Color);
-                var segment = new Line3.Segment(
-                    Sample(ref heightData, line.Start),
-                    Sample(ref heightData, line.End));
+                float3 start = previousEnd;
+                if (i == 0 || start.x != line.Start.X || start.z != line.Start.Z)
+                {
+                    start = Sample(ref heightData, line.Start);
+                }
+                previousEnd = Sample(ref heightData, line.End);
+                var segment = new Line3.Segment(start, previousEnd);
                 if (line.Dashed)
                 {
                     buffer.DrawDashedLine(
@@ -131,6 +158,38 @@ namespace SkylinesMapPlanner.CS2
             var pos = new float3(point.X, 0f, point.Z);
             pos.y = TerrainUtils.SampleHeight(ref heightData, pos);
             return pos;
+        }
+
+        /// <summary>只投影视口四角，不创建视锥平面数组。相机离地高度决定是否需要查询细节桶。</summary>
+        private void QueryView(OverlayScene scene, ref TerrainHeightData heightData)
+        {
+            Camera camera = Camera.main;
+            var view = new OverlayViewport();
+            float height = 0;
+            if (camera != null)
+            {
+                Vector3 position = camera.transform.position;
+                float ground = TerrainUtils.SampleHeight(ref heightData, new float3(position.x, 0, position.z));
+                height = position.y - ground;
+                float near = camera.nearClipPlane;
+                float far = camera.farClipPlane;
+                foreach (Vector2 corner in ViewCorners)
+                {
+                    Vector3 a = camera.ViewportToWorldPoint(new Vector3(corner.x, corner.y, near));
+                    Vector3 b = camera.ViewportToWorldPoint(new Vector3(corner.x, corner.y, far));
+                    view.Include(
+                        new WorldXZ(a.x, a.z),
+                        new WorldXZ(b.x, b.z),
+                        a.y - ground,
+                        b.y - ground);
+                }
+            }
+            view.Query(
+                scene,
+                height,
+                SegmentBudget,
+                visibleLines,
+                visibleRings);
         }
 
         private static Color Tint(OverlayColor color)

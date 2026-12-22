@@ -14,9 +14,14 @@ namespace SkylinesMapPlanner.Core
         private const double MinTurn = 0.001;
         private const double MaxTurn = Math.PI * 5 / 6;
         private const double ArcStep = Math.PI / 24;
-        private const float SampleSpacingM = 32f;
-        private const int MinSamples = 8;
-        private const int MaxSamples = 128;
+        private const float SampleSpacingM = 48f;
+        private const float LocalSpacingM = 64f;
+        private const float StraightM = 0.05f;
+        private const float CurveErrorM = 0.3f;
+        private const float SimplifyM = 0.5f;
+        private const int MaxDepth = 10;
+        private const float Half = 0.5f;
+        private const float HandleRatio = 1f / 3f;
 
         /// <summary>去除连续重合点后给闭环补周期邻点，避免首尾接缝。</summary>
         internal static WorldXZ[] Sample(
@@ -53,12 +58,26 @@ namespace SkylinesMapPlanner.Core
                 }
                 path.Insert(0, before);
                 path.Add(after);
+                float spacing = SampleSpacingM;
+                if (road == null)
+                {
+                    // 站点不能因相邻区间共线而消失，轨交调用方没有提供道路锚点集。
+                    fixedPoints = new HashSet<WorldXZ>(path);
+                }
+                else if (road.Tier == "local")
+                {
+                    spacing = LocalSpacingM;
+                }
                 for (int i = 1; i <= end; i++)
                 {
-                    Spline(result, path, i);
+                    Spline(
+                        result,
+                        path,
+                        i,
+                        spacing);
                 }
                 result.Add(path[end + 1]);
-                return result.ToArray();
+                return Simplify(result, fixedPoints);
             }
 
             float radius = Radius(road.Tier) * frame.SpanM / CoordinateFrame.UnitsPerMap;
@@ -92,7 +111,7 @@ namespace SkylinesMapPlanner.Core
             {
                 result.Add(path[end]);
             }
-            return result.ToArray();
+            return Simplify(result, fixedPoints);
         }
 
         private static float Radius(string tier)
@@ -106,33 +125,137 @@ namespace SkylinesMapPlanner.Core
             }
         }
 
-        /// <summary>向心 Catmull-Rom 的节点间隔取弦长平方根，非等距控制点也能平滑过渡。</summary>
-        private static void Spline(List<WorldXZ> output, List<WorldXZ> path, int i)
+        /// <summary>将向心 Catmull-Rom 的端点切向换成等价三次贝塞尔控制柄，保留非均匀节点的形状。</summary>
+        private static void Spline(
+            List<WorldXZ> output,
+            List<WorldXZ> path,
+            int i,
+            float spacing)
         {
             WorldXZ a = path[i - 1];
             WorldXZ b = path[i];
             WorldXZ c = path[i + 1];
             WorldXZ d = path[i + 2];
-            float length = c.Sub(b).Length;
-            float ab = (float)Math.Sqrt(b.Sub(a).Length);
-            float bc = (float)Math.Sqrt(length);
-            float cd = (float)Math.Sqrt(d.Sub(c).Length);
-            int steps = Math.Max(MinSamples, Math.Min(MaxSamples, (int)Math.Ceiling(length / SampleSpacingM)));
-            for (int j = 0; j < steps; j++)
-            {
-                float t = bc * j / steps;
-                WorldXZ p = Mix(a, b, (t + ab) / ab);
-                WorldXZ q = Mix(b, c, t / bc);
-                WorldXZ r = Mix(c, d, (t - bc) / cd);
-                WorldXZ left = Mix(p, q, (t + ab) / (ab + bc));
-                WorldXZ right = Mix(q, r, t / (bc + cd));
-                output.Add(Mix(left, right, t / bc));
-            }
+            WorldXZ chord = c.Sub(b);
+            float bc = (float)Math.Sqrt(chord.Length);
+            WorldXZ left = Handle(b.Sub(a), chord, bc);
+            WorldXZ right = Handle(d.Sub(c), chord, bc);
+            Subdivide(
+                output,
+                b,
+                b.Add(left),
+                c.Sub(right),
+                c,
+                spacing,
+                MaxDepth);
         }
 
-        private static WorldXZ Mix(WorldXZ a, WorldXZ b, float t)
+        private static WorldXZ Handle(WorldXZ neighbor, WorldXZ chord, float interval)
         {
-            return a.Scale(1 - t).Add(b.Scale(t));
+            float adjacent = (float)Math.Sqrt(neighbor.Length);
+            float weight = HandleRatio / (adjacent + interval);
+            return neighbor.Scale(interval * interval * weight / adjacent).Add(chord.Scale(adjacent * weight));
+        }
+
+        /// <summary>同时检查两个控制柄，避免 S 弯中点恰在弦线上而被当成直线。凸包限制每次近似的误差。</summary>
+        private static void Subdivide(
+            List<WorldXZ> output,
+            WorldXZ a,
+            WorldXZ b,
+            WorldXZ c,
+            WorldXZ d,
+            float spacing,
+            int depth)
+        {
+            float error = Math.Max(DistanceSquared(b, a, d), DistanceSquared(c, a, d));
+            WorldXZ chord = d.Sub(a);
+            if (depth == 0 || error <= StraightM * StraightM ||
+                (error <= CurveErrorM * CurveErrorM && chord.Dot(chord) <= spacing * spacing))
+            {
+                output.Add(a);
+                return;
+            }
+            WorldXZ ab = a.Add(b).Scale(Half);
+            WorldXZ bc = b.Add(c).Scale(Half);
+            WorldXZ cd = c.Add(d).Scale(Half);
+            WorldXZ left = ab.Add(bc).Scale(Half);
+            WorldXZ right = bc.Add(cd).Scale(Half);
+            WorldXZ center = left.Add(right).Scale(Half);
+            Subdivide(
+                output,
+                a,
+                ab,
+                left,
+                center,
+                spacing,
+                depth - 1);
+            Subdivide(
+                output,
+                center,
+                right,
+                cd,
+                d,
+                spacing,
+                depth - 1);
+        }
+
+        /// <summary>使用有限线段距离，不能把共线折返或闭环首尾之间的控制点误删。</summary>
+        private static float DistanceSquared(WorldXZ p, WorldXZ a, WorldXZ b)
+        {
+            WorldXZ chord = b.Sub(a);
+            WorldXZ delta = p.Sub(a);
+            float length = chord.Dot(chord);
+            if (length > 0)
+            {
+                float t = Math.Min(1f, Math.Max(0f, delta.Dot(chord) / length));
+                delta = delta.Sub(chord.Scale(t));
+            }
+            return delta.Dot(delta);
+        }
+
+        /// <summary>先在共享锚点切开，再迭代保留距整段弦线最远的拐点，避免逐点删除造成累计漂移。</summary>
+        private static WorldXZ[] Simplify(List<WorldXZ> path, HashSet<WorldXZ> fixedPoints)
+        {
+            var result = new List<WorldXZ> { path[0] };
+            var ends = new Stack<int>();
+            int start = 0;
+            for (int i = 1; i < path.Count; i++)
+            {
+                if (i != path.Count - 1 && !fixedPoints.Contains(path[i]))
+                {
+                    continue;
+                }
+                ends.Push(i);
+                while (ends.Count > 0)
+                {
+                    int end = ends.Peek();
+                    int split = Furthest(path, start, end);
+                    if (split > start)
+                    {
+                        ends.Push(split);
+                        continue;
+                    }
+                    result.Add(path[end]);
+                    start = ends.Pop();
+                }
+            }
+            return result.ToArray();
+        }
+
+        private static int Furthest(List<WorldXZ> path, int start, int end)
+        {
+            float max = SimplifyM * SimplifyM;
+            int split = start;
+            for (int i = start + 1; i < end; i++)
+            {
+                float distance = DistanceSquared(path[i], path[start], path[end]);
+                if (distance > max)
+                {
+                    max = distance;
+                    split = i;
+                }
+            }
+            return split;
         }
 
         /// <summary>按切距确定圆心，给相邻转角留出足够直线，近折返处保留控制点。</summary>
