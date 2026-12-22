@@ -1,0 +1,40 @@
+[h1]天际线规划器 (Skylines Map Planner) v1.0.0[/h1]
+
+按《城市：天际线》1:1 真实路幅与地格尺度（1u = 8 m，9x9 区块），直接在游戏地形上贴地显示城市总体规划蓝图。不修改存档数据，随时可以隐藏、关闭或卸载。
+
+[h2]核心功能[/h2]
+[list]
+[*][b]右下角常驻入口[/b]：进图后屏幕右下角显示可拖动「规划图」按钮——左键打开面板，右键一键秒隐/秒显地面线条。
+[*][b]一键导出真实地图并复制通用 AI 提示词[/b]：导出当前地图 16 位真实地形高度图、水域掩膜与原版高速/铁路路网（同地图无变化自动去重），把提示词粘贴给本地 AI 助手（Codex、Cursor、Antigravity 等）或拖入官网工作台即可生成真 1:1 规划。
+[*][b]内置官网方案广场 & 本图智能筛选[/b]：免手输网址，自动按当前地图名匹配本机规划或搜索官网公开方案，一键下载贴地施工（支持「只看本图 / 显示全部地图」切换）。
+[*][b]高架 / 地面 / 地下分层清晰渲染 + 悬停识别[/b]：高架桥带双侧白护栏与桥墩刻度，地下隧道为虚线与洞口端杠，分区采用细边 + 45 度斜线；鼠标指到任意线路、立交或分区自动弹出中文名称提示条，并内置可展开图例卡。
+[*][b]统一工作目录[/b]：导出地图与规划方案统一存放在「文档\SkylinesMapPlanner\cs1\」目录，可在 Mod 选项中自定义路径或一键打开目录清理。
+[/list]
+
+[h2]快捷键[/h2]
+[list]
+[*][b]Ctrl+Shift+M[/b]：开关主面板
+[*][b]Ctrl+Shift+H[/b]：一键隐藏 / 显示全部规划线条
+[*][b]Ctrl+Shift+0[/b]：循环切换高程层（全层 / 地下 / 地面 / 高架）
+[*][b]Ctrl+Shift+1~5[/b]：分别切换高速、道路、轨交、分区、设施图层
+[*][b]Ctrl+Shift+G[/b]：切换对齐参考格
+[/list]
+
+[h2]相关链接[/h2]
+[list]
+[*]官网与在线 3D 规划工作台：[url=https://skylines.lingxiaotian.com]https://skylines.lingxiaotian.com[/url]
+[*]开源仓库与文档：[url=https://github.com/legeling/skylines-map-kit]https://github.com/legeling/skylines-map-kit[/url]
+[*]玩家交流群（别问，问就是在修路）：[b]1106800681[/b]
+[/list]
+
+[hr][/hr]
+
+[h1]Skylines Map Planner (English)[/h1]
+
+Display true 1:1 city masterplans directly on your live Cities: Skylines terrain (8 m grid, real physical road widths). Non-destructive and safe to toggle or disable at any time.
+
+[list]
+[*][b]One-Click Real Map Export & Universal AI Prompt[/b]: Exports 16-bit heightmap, water mask, and native road/rail network with automatic deduplication, and copies a ready-to-paste prompt for local AI agents or the web studio.
+[*][b]Active-Map Filtering & Built-in Online Showcase[/b]: Filters local plans to the active map by default and searches public builds on [url=https://skylines.lingxiaotian.com]skylines.lingxiaotian.com[/url] for one-click download.
+[*][b]Elevation-Aware Rendering & Live Hover Inspector[/b]: Distinct styles for elevated viaducts, ground roads, tunnels, and hatched zones, with real-time hover identification, toggleable legend, and instant hotkeys (Ctrl+Shift+M / H / 0 / 1-5 / G).
+[/list]

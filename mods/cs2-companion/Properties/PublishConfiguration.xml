@@ -1,22 +1,38 @@
 <Publish>
   <ModId Value="" />
   <DisplayName Value="天际线规划器 (Skylines Map Planner)" />
-  <ShortDescription Value="在地形上按真实尺寸显示道路、分区与轨交规划图，支持快捷键一键显隐和分图层切换。" />
+  <ShortDescription Value="1:1 真实尺度城市蓝图贴地施工，支持导出地图与原版路网、复制 AI 规划提示词、高架/地面/地下分层显示与官网方案广场。" />
   <LongDescription>
-按 1:1 真实路幅和地格大小，在地面上对照规划施工。
-- 一键导出地形、水域和交通网络，复制 AI 提示词。同一张地图重复导出时只更新内容有变化的工程。
-- 主动搜索时向官网发送城市名和游戏版本，选中在线规划即可下载并贴地显示。
-- 从本机保存的规划中直接选择，或扫描下载文件夹导入 *.smp.json。
-- 支持一键「全部显示 / 只看高速 / 道路+分区 / 只看公交」，也可在游戏画面里直接按 Ctrl+Shift+M 显隐规划图、Ctrl+Shift+1~5 和 Ctrl+Shift+G 秒切单个图层。
-- 不修改存档数据，随时可以关闭或卸载。
+天际线规划器（Skylines Map Planner）官方游戏内 Mod，按《都市：天际线 II》1:1 真实路幅（16/24/32/36 m）与地格尺度（1u = 8 m），直接在游戏地形上贴地绘制城市总体规划蓝图。本 Mod 不修改存档数据，随时可以隐藏、关闭或卸载。
 
-Export a map and copy the prompt for a local AI assistant. Search the gallery by city name and game version, or import local *.smp.json files. Display true 1:1 city blueprints directly on terrain with one-key visibility (Ctrl+Shift+M) and instant per-layer shortcuts (Ctrl+Shift+1~5 / G).
+【核心功能】
+- 一键导出真实地图并复制通用 AI 提示词：导出当前地图 16 位真实地形高度图、水域掩膜与原版高速/铁路路网（同地图无变化自动去重），一键复制提示词交给本地 AI 助手（Codex、Cursor、Antigravity 等）或拖入官网工作台生成真 1:1 规划。
+- 内置官网方案广场与当前地图匹配：无需手动输网址，自动按当前地图名匹配本机规划或搜索官网公开方案，一键下载贴地显示（支持「只看本图 / 显示全部地图」切换）。
+- 高架 / 地面 / 地下分层清晰渲染：高架桥（双侧白护栏 + 桥墩刻度）、地面实带、地下隧道（虚线 + 洞口端杠）按严格层级叠加；分区采用细边 + 45 度内斜线增强辨识度。
+- 统一工作目录与便捷快捷键：所有导出地图与规划方案统一保存在「文档\SkylinesMapPlanner\cs2\」目录（可在选项中自定义与打开目录）。游戏内支持 Ctrl+Shift+M 显隐叠图、Ctrl+Shift+L 切换全层/地下/地面/高架、Ctrl+Shift+1~5 切换 5 类图层、Ctrl+Shift+G 切换购地参考格。
+
+官网与在线 3D 规划工作台：https://skylines.lingxiaotian.com
+开源仓库与文档：https://github.com/legeling/skylines-map-kit
+玩家交流群（别问，问就是在修路）：1106800681
+
+---
+
+Skylines Map Planner — Native in-game blueprint overlay mod for Cities: Skylines II at true 1:1 scale (8 m grid, real physical road widths). Non-destructive and safe to toggle or remove at any time.
+
+Key Features:
+- One-Click Real Map Export & Universal AI Prompt: Exports 16-bit heightmap, water mask, and native highways/rail with content deduplication, and copies a self-bootstrapping prompt for local AI assistants or the web studio.
+- Active-Map Filtering & Built-in Online Showcase: Automatically matches local plans to the active map and searches public plans on skylines.lingxiaotian.com for one-click download.
+- Elevation-Aware Rendering: Distinct visuals for elevated viaducts (guardrails + pier ticks), ground roads, and tunnels (dashed + portals), plus hatched zoning borders and instant layer/elevation hotkeys (Ctrl+Shift+M / L / 1-5 / G).
+
+Website & 3D Studio: https://skylines.lingxiaotian.com
+Source & Docs: https://github.com/legeling/skylines-map-kit
   </LongDescription>
-  <!-- 发布前替换为游戏内实拍的封面和施工图截图。 -->
   <Thumbnail Value="Properties/Thumbnail.png" />
-  <Screenshot Value="Properties/Screenshots/Overlay.png" />
+  <Screenshot Value="Properties/Screenshots/01-Masterplan.png" />
+  <Screenshot Value="Properties/Screenshots/02-Harbor.png" />
   <Tag Value="Code Mod" />
   <ModVersion Value="1.0.0" />
   <GameVersion Value="1.*" />
-  <ChangeLog>首次发布 · Initial release</ChangeLog>
+  <ChangeLog>v1.0.0 正式发布：支持一键导出实测地形与原版路网、通用 AI 提示词、官网方案广场直连、高架/地面/地下分层清晰渲染与按当前地图智能筛选。</ChangeLog>
+  <ExternalLink Type="github" Url="https://github.com/legeling/skylines-map-kit" />
 </Publish>
