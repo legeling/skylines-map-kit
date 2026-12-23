@@ -82,6 +82,7 @@ foreach ($c in $candidates) {
 if (-not $pub) { throw "ModPublisher.exe not found on target Windows host." }
 
 Set-Location $dir
+$env:DOTNET_ROLL_FORWARD = "LatestMajor"
 $xmlPath = Join-Path $dir "Properties\PublishConfiguration.xml"
 $contentDir = Join-Path $dir "content"
 if ("__CMD__" -eq "Update") {
