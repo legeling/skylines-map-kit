@@ -22,7 +22,7 @@
   &nbsp;·&nbsp;
   <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348">CS1 Steam 创意工坊</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">Windows Mod 管理器</a>
+  <a href="https://mods.paradoxplaza.com/mods/173664/Windows">CS2 Paradox Mods</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.1">Release v1.0.1</a>
   &nbsp;·&nbsp;
@@ -56,7 +56,7 @@
 - **macOS / Linux**：`~/Documents/SkylinesMapPlanner/<cs1|cs2>/<mapId>/`
 
 1. **在游戏里导出当前地图（或直接搜在线规划）**
-   - 安装 **天际线规划器 Mod**（CS1 推荐直接在 Steam 创意工坊一键订阅；CS2 或离线环境可使用下方 Windows 安装器或一行命令）；
+   - 安装 **天际线规划器 Mod**（CS1 直接在 Steam 创意工坊订阅，CS2 直接在 Paradox Mods 订阅；离线或非工坊环境也可使用下方 Windows 安装器或一行命令）；
    - 进图后点击 **「导出地图并复制 AI 提示词」**（同地图无地形/路网变化自动去重，不生成冗余副本），或直接点击 **「搜当前地图在线规划」**，从官网 [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com) 自动匹配并一键下载当前地图的公开方案。
 2. **粘贴给本地 AI 助手规划，或拖进官网工作台**
    - 将剪贴板里的通用提示词发给任意本地 AI 助手（Codex、Cursor、Antigravity 等）——即使本机还没装过 Skill 或 CLI，提示词也会引导助手自动检查并装齐工具，基于实测地形 `map.project.json` 完成真 1:1 规划、自动校验并把 `.smp.json` 存回同一个地图目录；
@@ -77,7 +77,7 @@
 | 购地区块 | `9 × 9 = 81` 块（每块 `1,920 m`） | `23 × 23 = 529` 块（每块 `623.30 m`） |
 | 划区网格与最大进深 | `1u = 8 m`，单侧最大 `4u = 32 m` | `1u = 8 m`，单侧最大 `6u = 48 m` |
 | 道路真实路幅 | 2 / 4 / 6 车道 `16 / 24 / 32 m`，单向高速 `8 / 12 / 16 / 20 m`，双向六车道高速 `36 m` | 同左 |
-| 游戏内 Mod 分发渠道 | [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348) / GitHub Release | Paradox Mods（即将上架） / GitHub Release |
+| 游戏内 Mod 分发渠道 | [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348) / GitHub Release | [Paradox Mods](https://mods.paradoxplaza.com/mods/173664/Windows) / GitHub Release |
 
 ---
 
@@ -86,11 +86,11 @@
 ### 方式一：官方创意工坊直接订阅（推荐，自动跟随更新）
 
 - **《城市：天际线》（CS1）**：直接订阅 **[Steam 创意工坊（ID 3861079348）](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348)**，进入游戏在「内容管理 → 模组」勾选启用即可，后续版本由 Steam 自动更新。
-- **《都市：天际线 II》（CS2）**：Paradox Mods 即将上架；上架前请使用下方方式二安装。
+- **《都市：天际线 II》（CS2）**：直接订阅 **[Paradox Mods（ID 173664）](https://mods.paradoxplaza.com/mods/173664/Windows)**，或在游戏内 Paradox Mods 搜索 `Skylines Map Planner` / `天际线规划器` 订阅启用，后续自动更新。
 
-> **防止双份版本冲突**：同一款游戏只保留一种安装渠道。若已订阅 Steam 创意工坊，请勿同时保留本地手动目录副本；我们的安装器、脚本与游戏内 Mod 均内置重复安装检测与防双开保护。
+> **防止双份版本冲突**：同一款游戏只保留一种安装渠道。若已通过 Steam 创意工坊或 Paradox Mods 订阅，请勿同时保留本地手动目录副本；我们的安装器、脚本与两代游戏内 Mod 均内置重复安装检测与防双开保护。
 
-### 方式二：Windows 轻量 Mod 管理器（适合 CS2 上架前、离线或非工坊用户）
+### 方式二：Windows 轻量 Mod 管理器（适合离线、非工坊或本地开发测试）
 
 直接下载 **[SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)** 并双击运行：
 
@@ -202,6 +202,7 @@ skylines-map-kit/
 
 - **官方规划网站 & 图展广场**：[https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)
 - **天际线 1 游戏内 Mod（Steam 创意工坊）**：[https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348)
+- **天际线 2 游戏内 Mod（Paradox Mods）**：[https://mods.paradoxplaza.com/mods/173664/Windows](https://mods.paradoxplaza.com/mods/173664/Windows)
 - **玩家交流 QQ 群**：`1106800681`（「别问，问就是在修路」）
 - **开源仓库**：[https://github.com/legeling/skylines-map-kit](https://github.com/legeling/skylines-map-kit)
 - **问题反馈**：[GitHub Issues](https://github.com/legeling/skylines-map-kit/issues)

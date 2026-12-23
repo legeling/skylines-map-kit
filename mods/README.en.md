@@ -16,8 +16,8 @@ This directory contains the native in-game mods, shared C# core library, unit te
 
 - **Official Subscription (Recommended, Auto-Updated)**:
   - **CS1**: Subscribe directly on [Steam Workshop (ID 3861079348)](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348).
-  - **CS2**: Paradox Mods is coming soon; use the Windows Mod Manager or shell script below in the meantime.
-- **Windows Lightweight Mod Manager (Single EXE, For CS2 or Offline Installs)**: Download [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe) to auto-detect CS1/CS2 versions and existing Steam Workshop subscriptions (preventing duplicate installs), check GitHub Releases for updates, update online or install offline, and uninstall cleanly (source in `mods/installer/`).
+  - **CS2**: Subscribe directly on [Paradox Mods (ID 173664)](https://mods.paradoxplaza.com/mods/173664/Windows).
+- **Windows Lightweight Mod Manager (Single EXE, For Offline or Local Testing)**: Download [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe) to auto-detect CS1/CS2 versions and existing Steam Workshop subscriptions (preventing duplicate installs), check GitHub Releases for updates, update online or install offline, and uninstall cleanly (source in `mods/installer/`).
 - **Windows PowerShell One-Liner**:
   ```powershell
   irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex

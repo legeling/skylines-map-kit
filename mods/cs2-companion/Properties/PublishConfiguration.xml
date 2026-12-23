@@ -1,5 +1,5 @@
 <Publish>
-  <ModId Value="" />
+  <ModId Value="173664" />
   <DisplayName Value="天际线规划器 (Skylines Map Planner)" />
   <ShortDescription Value="1:1 真实尺度城市蓝图贴地施工，支持导出地图与原版路网、复制 AI 规划提示词、高架/地面/地下分层显示与官网方案广场。" />
   <LongDescription>
@@ -20,12 +20,12 @@
 Skylines Map Planner — Native in-game blueprint overlay mod for Cities: Skylines II at true 1:1 scale (8 m grid, real physical road widths). Non-destructive and safe to toggle or remove at any time.
 
 Key Features:
-- One-Click Real Map Export & Universal AI Prompt: Exports 16-bit heightmap, water mask, and native highways/rail with content deduplication, and copies a self-bootstrapping prompt for local AI assistants or the web studio.
-- Active-Map Filtering & Built-in Online Showcase: Automatically matches local plans to the active map and searches public plans on skylines.lingxiaotian.com for one-click download.
+- One-Click Real Map Export &amp; Universal AI Prompt: Exports 16-bit heightmap, water mask, and native highways/rail with content deduplication, and copies a self-bootstrapping prompt for local AI assistants or the web studio.
+- Active-Map Filtering &amp; Built-in Online Showcase: Automatically matches local plans to the active map and searches public plans on skylines.lingxiaotian.com for one-click download.
 - Elevation-Aware Rendering: Distinct visuals for elevated viaducts (guardrails + pier ticks), ground roads, and tunnels (dashed + portals), plus hatched zoning borders and instant layer/elevation hotkeys (Ctrl+Shift+M / L / 1-5 / G).
 
-Website & 3D Studio: https://skylines.lingxiaotian.com
-Source & Docs: https://github.com/legeling/skylines-map-kit
+Website &amp; 3D Studio: https://skylines.lingxiaotian.com
+Source &amp; Docs: https://github.com/legeling/skylines-map-kit
   </LongDescription>
   <Thumbnail Value="Properties/Thumbnail.png" />
   <Screenshot Value="Properties/Screenshots/01-Masterplan.png" />

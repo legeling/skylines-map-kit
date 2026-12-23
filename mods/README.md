@@ -16,8 +16,8 @@
 
 - **官方订阅（推荐，自动更新）**：
   - **CS1**：直接在 [Steam 创意工坊（ID 3861079348）](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348) 订阅启用。
-  - **CS2**：Paradox Mods 即将上架，上架前可使用下方 Windows 安装器或脚本。
-- **Windows 轻量 Mod 管理器（单文件 EXE，适合 CS2 或离线安装）**：下载 [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)，自动识别本机 CS1/CS2 版本与 Steam 创意工坊订阅状态（防止双份重复安装），支持检查 GitHub 最新版本、一键在线更新、离线兜底安装与卸载（源码位于 `mods/installer/`）。
+  - **CS2**：直接在 [Paradox Mods（ID 173664）](https://mods.paradoxplaza.com/mods/173664/Windows) 订阅启用。
+- **Windows 轻量 Mod 管理器（单文件 EXE，适合离线或本地测试）**：下载 [SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)，自动识别本机 CS1/CS2 版本与 Steam 创意工坊订阅状态（防止双份重复安装），支持检查 GitHub 最新版本、一键在线更新、离线兜底安装与卸载（源码位于 `mods/installer/`）。
 - **Windows PowerShell 一行安装**：
   ```powershell
   irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex

@@ -22,7 +22,7 @@
   &nbsp;·&nbsp;
   <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348">CS1 Steam Workshop</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe">Windows Mod Manager</a>
+  <a href="https://mods.paradoxplaza.com/mods/173664/Windows">CS2 Paradox Mods</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.1">Release v1.0.1</a>
   &nbsp;·&nbsp;
@@ -56,7 +56,7 @@ All exported maps and city plans are stored in one unified workspace under your 
 - **macOS / Linux**: `~/Documents/SkylinesMapPlanner/<cs1|cs2>/<mapId>/`
 
 1. **Export your active map in-game (or search online plans)**
-   - Install **Skylines Map Planner Mod** (for CS1, subscribe directly on Steam Workshop; for CS2 or offline installs, use the Windows Mod Manager or shell script below).
+   - Install **Skylines Map Planner Mod** directly from Steam Workshop (CS1) or Paradox Mods (CS2), or use the Windows Mod Manager / shell scripts below for offline installs.
    - Click **Export Map & Copy AI Prompt** (automatic content deduplication prevents duplicate files when terrain/roads haven't changed), or click **Search Online Plans** to match and download public builds from [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com).
 2. **Paste into any local AI agent, or open in the Web Studio**
    - Paste the copied universal prompt into your local AI coding assistant (Codex, Cursor, Antigravity, etc.). Even on a fresh machine, the prompt guides the agent to verify/install the Skill and zero-Node `smp` CLI, plan against your real `map.project.json`, run audits, and save the `.smp.json` plan back into the same map folder.
@@ -77,7 +77,7 @@ All geometry, road widths, interchange radii, fixed asset footprints, and in-gam
 | Map tiles | `9 × 9 = 81` tiles (`1,920 m` each) | `23 × 23 = 529` tiles (`623.30 m` each) |
 | Zoning grid & max depth | `1u = 8 m`, max `4u = 32 m` per side | `1u = 8 m`, max `6u = 48 m` per side |
 | Physical road widths | 2 / 4 / 6-lane `16 / 24 / 32 m`; 1–4L 1-way highway `8 / 12 / 16 / 20 m`; 6L 2-way highway `36 m` | Same |
-| In-Game Mod distribution | [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348) / GitHub Release | Paradox Mods (coming soon) / GitHub Release |
+| In-Game Mod distribution | [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348) / GitHub Release | [Paradox Mods](https://mods.paradoxplaza.com/mods/173664/Windows) / GitHub Release |
 
 ---
 
@@ -86,11 +86,11 @@ All geometry, road widths, interchange radii, fixed asset footprints, and in-gam
 ### Option 1: Official Workshop Subscription (Recommended, Auto-Updated)
 
 - **Cities: Skylines (CS1)**: Subscribe directly on **[Steam Workshop (ID 3861079348)](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348)**, enable it in **Content Manager → Mods**, and Steam will keep it up to date automatically.
-- **Cities: Skylines II (CS2)**: Paradox Mods listing is coming soon. Until then, use Option 2 below.
+- **Cities: Skylines II (CS2)**: Subscribe directly on **[Paradox Mods (ID 173664)](https://mods.paradoxplaza.com/mods/173664/Windows)** (or search `Skylines Map Planner` in-game) for automatic updates.
 
-> **Avoid Dual-Channel Conflicts**: Keep only one installation channel per game. If you subscribe on Steam Workshop, do not keep a duplicate local folder copy; both our Mod Manager and the in-game mods include automatic duplicate detection and load guards.
+> **Avoid Dual-Channel Conflicts**: Keep only one installation channel per game. If you subscribe on Steam Workshop or Paradox Mods, do not keep a duplicate local folder copy; both our Mod Manager and the in-game mods include automatic duplicate detection and load guards.
 
-### Option 2: Windows Lightweight Mod Manager (For CS2, Offline, or Non-Workshop Installs)
+### Option 2: Windows Lightweight Mod Manager (For Offline, Non-Workshop, or Local Testing)
 
 Download **[SkylinesMapPlanner-Mod-Installer.exe](https://github.com/legeling/skylines-map-kit/releases/latest/download/SkylinesMapPlanner-Mod-Installer.exe)** and double-click to run:
 
@@ -202,6 +202,7 @@ For building, installing, and publishing the CS1 & CS2 in-game mods, see [mods/R
 
 - **Web Studio & Showcase**: [https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)
 - **Cities: Skylines I In-Game Mod (Steam Workshop)**: [https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348](https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348)
+- **Cities: Skylines II In-Game Mod (Paradox Mods)**: [https://mods.paradoxplaza.com/mods/173664/Windows](https://mods.paradoxplaza.com/mods/173664/Windows)
 - **Community QQ Group**: `1106800681`
 - **Repository**: [https://github.com/legeling/skylines-map-kit](https://github.com/legeling/skylines-map-kit)
 - **Issues & Feedback**: [GitHub Issues](https://github.com/legeling/skylines-map-kit/issues)
