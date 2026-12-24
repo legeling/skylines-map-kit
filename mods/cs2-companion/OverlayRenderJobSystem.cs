@@ -59,7 +59,9 @@ namespace SkylinesMapPlanner.CS2
     /// <summary>在原生渲染阶段提交已缓存的施工图，地形高程随地形编辑实时更新。</summary>
     public partial class OverlayRenderJobSystem : GameSystemBase
     {
-        private const int SegmentBudget = 4500;
+        // CS2 原生 OverlayRenderSystem 走 GPU 实例化合批，放宽预算确保任意高空俯瞰全图时不丢线。
+        private const int SegmentBudget = 65536;
+        private const int InitialVisibleCapacity = 4096;
         private static readonly Vector2[] ViewCorners =
         {
             Vector2.zero,
@@ -67,7 +69,7 @@ namespace SkylinesMapPlanner.CS2
             Vector2.up,
             Vector2.one
         };
-        private readonly List<int> visibleLines = new List<int>(SegmentBudget);
+        private readonly List<int> visibleLines = new List<int>(InitialVisibleCapacity);
         private readonly List<int> visibleRings = new List<int>();
         private const float DiameterFactor = 2f;
         private const float RingWidthM = 2f;

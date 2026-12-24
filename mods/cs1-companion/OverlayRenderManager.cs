@@ -16,7 +16,9 @@ namespace SkylinesMapPlanner.CS1
     {
         private const float MinimumY = -100000f;
         private const float MaximumY = 100000f;
-        private const int SegmentBudget = 1800;
+        // 抬高视角时仍保留常规规划的全部街坊线条，仅在超大规划全景时按上限平滑约束。
+        private const int SegmentBudget = 6000;
+        private const int InitialVisibleCapacity = 2048;
         private static readonly Vector2[] ViewCorners =
         {
             Vector2.zero,
@@ -24,7 +26,7 @@ namespace SkylinesMapPlanner.CS1
             Vector2.up,
             Vector2.one
         };
-        private readonly List<int> visibleLines = new List<int>(SegmentBudget);
+        private readonly List<int> visibleLines = new List<int>(InitialVisibleCapacity);
         private readonly List<int> visibleRings = new List<int>();
         private const float DiameterFactor = 2f;
         private const BindingFlags RegistryFlags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static;

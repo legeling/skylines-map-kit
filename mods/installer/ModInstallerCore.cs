@@ -63,7 +63,7 @@ namespace SkylinesMapPlanner.Installer
         internal const string Cs2ParadoxModId = "173664";
         internal const string Cs2ParadoxModUrl = "https://mods.paradoxplaza.com/mods/173664/Windows";
 
-        private const string FallbackVersion = "1.0.4";
+        private const string FallbackVersion = "1.0.5";
         private const string SteamRegistrySubKey = @"Software\Valve\Steam";
         private const string SteamPathValueName = "SteamPath";
         private const string Cs2CacheFolderName = ".cache";

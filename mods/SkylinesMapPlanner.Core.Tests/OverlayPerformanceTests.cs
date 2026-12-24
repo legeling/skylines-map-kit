@@ -287,11 +287,12 @@ namespace SkylinesMapPlanner.Core.Tests
             Assert.Empty(lines);
         }
 
-        /// <summary>镜头高度在临界值时保留全部支路，超过阈值后仅保留地面主干道。</summary>
+        /// <summary>镜头任意抬高时始终保留全部支路与细节，不再因高空俯瞰导致线条消失。</summary>
         [Fact]
-        public void CameraAltitudeSelectsDetail()
+        public void CameraAltitudeAlwaysKeepsDetail()
         {
             const float drop = 500f;
+            const float highAltitude = 6000f;
             var street = new RoadFeature
             {
                 Tier = "local",
@@ -321,17 +322,17 @@ namespace SkylinesMapPlanner.Core.Tests
             Assert.Equal(scene.TotalSegmentCount, lines.Count);
             view.Query(
                 scene,
-                OverlayScene.DetailHeightThresholdM + 1,
+                highAltitude,
                 Budget,
                 lines,
                 rings);
-            Assert.Equal(scene.MainSegmentCount, lines.Count);
-            Assert.DoesNotContain(lines, i => scene.Segments[i].DetailOnly);
+            Assert.Equal(scene.TotalSegmentCount, lines.Count);
+            Assert.Contains(lines, i => scene.Segments[i].DetailOnly);
         }
 
-        /// <summary>校准圈、站点与立交保留原始顺序，远景只过滤桥墩、排线及支路，洞口杠仍可见。</summary>
+        /// <summary>校准圈、站点、洞口杠和支路在全景查询下保持原始顺序且不丢失。</summary>
         [Fact]
-        public void DistantViewRetainsCirclesAndPortals()
+        public void DistantViewRetainsCirclesPortalsAndStreets()
         {
             var plan = PlanParser.Parse(PlanTests.Raw).Plan;
             plan.Roads[0].Grade = "elevated";
@@ -346,8 +347,7 @@ namespace SkylinesMapPlanner.Core.Tests
                 lines,
                 rings);
             Assert.Equal(Enumerable.Range(0, scene.Circles.Length), rings);
-            Assert.Equal(scene.MainSegmentCount, lines.Count);
-            Assert.All(lines, i => Assert.False(scene.Segments[i].DetailOnly));
+            Assert.Equal(scene.TotalSegmentCount, lines.Count);
             Assert.Contains(scene.Segments, s => s.DetailOnly && s.Layer == "zones");
             Assert.Contains(scene.Segments, s => s.DetailOnly && s.Layer == "arterials");
             Assert.All(scene.Segments.Where(s => s.Layer == "highways"), s => Assert.False(s.DetailOnly));

@@ -162,12 +162,16 @@
 
 .smp-launch:hover, .smp-panel button:hover { background-color: var(--smp-hover); }
 .smp-opacity { margin-top: 2rem; }
-.smp-opacity button { width: 32rem; margin-left: 8rem; font-size: 18rem; }
-.smp-value { width: 45rem; text-align: right; }
+.smp-opacity > div { flex-shrink: 0; }
+.smp-opacity button { width: 32rem; margin-left: 8rem; font-size: 18rem; flex-shrink: 0; }
+.smp-value { width: 46rem; text-align: right; flex-shrink: 0; }
 .smp-track {
   flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 0;
+  min-width: 60rem;
   height: 24rem;
-  margin: 0 12rem;
+  margin: 0 10rem;
   display: flex;
   flex-direction: row;
   align-items: center;
