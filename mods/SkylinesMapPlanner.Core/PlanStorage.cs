@@ -259,7 +259,7 @@ namespace SkylinesMapPlanner.Core
                     && (Same(folder, currentMapId) || (doc != null && Same(doc.MapId, currentMapId))
                         || (doc != null && Same(doc.Plan.OfficialMapId, currentMapId))
                         || MatchesSlug(folder, slug) || MatchesSlug(stem, slug)
-                        || MatchesSlug(entry.Title, slug)
+                        || (doc != null && MatchesSlug(doc.Title, slug))
                         || (doc != null && MatchesSlug(doc.Plan.Title, slug)));
                 if (current)
                 {
@@ -340,7 +340,18 @@ namespace SkylinesMapPlanner.Core
                 return false;
             }
             string key = MapSlug(value);
-            return Same(key, slug) || key.StartsWith(Game + "-" + slug + "-", StringComparison.OrdinalIgnoreCase);
+            if (Same(key, slug))
+            {
+                return true;
+            }
+            string prefix = Game + "-" + slug + "-";
+            if (!key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            // 仅允许单段哈希或旧版短后缀，防止 cs2-new-city-harbor-xxxxxxxx 误归入 New City。
+            string suffix = key.Substring(prefix.Length);
+            return suffix.Length > 0 && suffix.IndexOf('-') < 0;
         }
 
         private static void Collect(string root, HashSet<string> names)

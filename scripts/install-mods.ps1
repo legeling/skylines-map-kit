@@ -4,6 +4,7 @@ $Repo = "legeling/skylines-map-kit"
 $ModFolder = "SkylinesMapPlanner"
 $Cs1WorkshopAppId = "255710"
 $Cs1WorkshopItemId = "3861079348"
+$Cs2ParadoxModId = "173664"
 $TargetGame = if ($env:SMP_MOD_GAME) { $env:SMP_MOD_GAME.ToLowerInvariant() } else { "auto" }
 $IsUninstall = $env:SMP_MOD_UNINSTALL -eq "1" -or $env:SMP_MOD_UNINSTALL -eq "true"
 $ForceLocal = $env:SMP_MOD_FORCE -eq "1" -or $env:SMP_MOD_FORCE -eq "true"
@@ -34,6 +35,23 @@ function Find-Cs1WorkshopDll {
   foreach ($Lib in ($AllRoots | Select-Object -Unique)) {
     $Candidate = Join-Path $Lib "steamapps\workshop\content\$Cs1WorkshopAppId\$Cs1WorkshopItemId\SkylinesMapPlanner.dll"
     if (Test-Path $Candidate) { return $Candidate }
+  }
+  return $null
+}
+
+function Find-Cs2ParadoxModDll {
+  $CacheModsRoot = Join-Path $Cs2UserDir ".cache\Mods"
+  if (-not (Test-Path $CacheModsRoot)) { return $null }
+  foreach ($Sub in @("pdx_mods", "mods_subscribed")) {
+    $SubRoot = Join-Path $CacheModsRoot $Sub
+    if (-not (Test-Path $SubRoot)) { continue }
+    $Dirs = Get-ChildItem -LiteralPath $SubRoot -Directory -ErrorAction SilentlyContinue | Where-Object {
+      $_.Name -eq $Cs2ParadoxModId -or $_.Name.StartsWith("${Cs2ParadoxModId}_")
+    }
+    foreach ($Dir in $Dirs) {
+      $Candidate = Join-Path $Dir.FullName "SkylinesMapPlanner.dll"
+      if (Test-Path $Candidate) { return $Candidate }
+    }
   }
   return $null
 }
@@ -85,6 +103,19 @@ function Install-SingleMod {
       if (Test-Path $TargetDir) {
         Write-Host "       Duplicate local folder also exists at $TargetDir." -ForegroundColor Yellow
         Write-Host '       Run: $env:SMP_MOD_GAME="cs1"; $env:SMP_MOD_UNINSTALL="1"; irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex' -ForegroundColor Yellow
+      }
+      return
+    }
+  }
+
+  if ($Game -eq "cs2" -and -not $ForceLocal) {
+    $PdxDll = Find-Cs2ParadoxModDll
+    if ($PdxDll) {
+      Write-Host "[SKIP] CS2 Paradox Mods subscription detected ($PdxDll)." -ForegroundColor Yellow
+      Write-Host "       Paradox Mods manages updates automatically; a local copy would override it." -ForegroundColor Yellow
+      if (Test-Path $TargetDir) {
+        Write-Host "       Duplicate local folder also exists at $TargetDir." -ForegroundColor Yellow
+        Write-Host '       Run: $env:SMP_MOD_GAME="cs2"; $env:SMP_MOD_UNINSTALL="1"; irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install-mods.ps1 | iex' -ForegroundColor Yellow
       }
       return
     }

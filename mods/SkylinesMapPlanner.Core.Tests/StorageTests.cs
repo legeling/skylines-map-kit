@@ -51,6 +51,7 @@ namespace SkylinesMapPlanner.Core.Tests
             SavePlan(PlanStorage.Shared, "demo", PlanTests.Raw);
             SavePlan("lakeside", "other", PlanTests.Raw);
             SavePlan("two-riverside", "similar", PlanTests.Raw);
+            SavePlan("cs2-two-rivers-harbor-12345678", "submap", PlanTests.Raw);
             using var session = new PlanSession(storage, id, mapName: Rivers);
             Assert.False(session.ShowAllMaps);
             Assert.Equal(7, session.VisibleEntries.Length);
@@ -61,11 +62,11 @@ namespace SkylinesMapPlanner.Core.Tests
                 Assert.EndsWith("[本图]", entry.DisplayLabel);
             });
             session.ShowAllMaps = true;
-            Assert.Equal(10, session.VisibleEntries.Length);
+            Assert.Equal(11, session.VisibleEntries.Length);
             var demo = session.VisibleEntries[7];
             Assert.Equal(MatchKind.Shared, demo.MatchKind);
             Assert.EndsWith("[通用示范]", demo.DisplayLabel);
-            var other = session.VisibleEntries[8];
+            var other = session.VisibleEntries[9];
             Assert.Equal(MatchKind.OtherMap, other.MatchKind);
             Assert.EndsWith("[其他地图: lakeside]", other.DisplayLabel);
             session.Select(other.RelativePath);

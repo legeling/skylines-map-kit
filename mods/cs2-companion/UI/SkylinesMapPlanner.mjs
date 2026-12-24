@@ -3,7 +3,7 @@
  *
  * Id: SkylinesMapPlanner
  * Author: legeling
- * Version: 1.0.3
+ * Version: 1.0.4
  * Dependencies:
  */
 

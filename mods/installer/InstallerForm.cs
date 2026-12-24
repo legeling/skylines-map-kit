@@ -299,15 +299,15 @@ namespace SkylinesMapPlanner.Installer
             {
                 if (cs1.GameDataDetected || cs2.GameDataDetected)
                 {
-                    // 已通过 Steam 创意工坊订阅 CS1 时默认取消勾选本地安装，避免双份冲突。
+                    // 已通过官方平台订阅时默认取消勾选本地安装，避免双份冲突。
                     cs1Check.Checked = cs1.GameDataDetected && !cs1.WorkshopInstalled;
-                    cs2Check.Checked = cs2.GameDataDetected;
+                    cs2Check.Checked = cs2.GameDataDetected && !cs2.WorkshopInstalled;
                 }
                 else
                 {
                     // 两代数据目录都还没生成时默认全选，方便玩家提前预装。
                     cs1Check.Checked = !cs1.WorkshopInstalled;
-                    cs2Check.Checked = true;
+                    cs2Check.Checked = !cs2.WorkshopInstalled;
                 }
 
                 AppendLog("就绪：已检测本机游戏与已安装 Mod 版本。无网络时也可直接离线安装 v" + ModInstallerCore.Version + "。");
@@ -318,6 +318,14 @@ namespace SkylinesMapPlanner.Installer
                 else if (cs1.WorkshopInstalled)
                 {
                     AppendLog("提示：CS1 已通过 Steam 创意工坊订阅（ID " + ModInstallerCore.Cs1WorkshopItemId + "），将由 Steam 自动更新，无需再安装本地副本。");
+                }
+                if (cs2.WorkshopInstalled && cs2.ModInstalled)
+                {
+                    AppendLog("警告：检测到 CS2 同时存在 Paradox Mods 订阅版与本地 Mods 副本！CS2 会优先加载本地旧版并跳过订阅版，请勾选 CS2 后点「卸载选中」清理本地副本。");
+                }
+                else if (cs2.WorkshopInstalled)
+                {
+                    AppendLog("提示：CS2 已通过 Paradox Mods 订阅（ID " + ModInstallerCore.Cs2ParadoxModId + "），将由平台自动更新，无需再安装本地副本。");
                 }
             }
         }
@@ -332,6 +340,7 @@ namespace SkylinesMapPlanner.Installer
                 latestAvailable = latestRelease.VersionText;
             }
 
+            string storeName = ModInstallerCore.GetStoreName(status.Target);
             if (status.WorkshopInstalled && status.ModInstalled)
             {
                 string workshopVer = status.WorkshopVersion;
@@ -344,9 +353,9 @@ namespace SkylinesMapPlanner.Installer
                 {
                     localVer = "?";
                 }
-                statusLabel.Text = "双份冲突：工坊 v" + workshopVer + " + 本地 v" + localVer;
+                statusLabel.Text = "双份冲突：" + storeName + " v" + workshopVer + " + 本地 v" + localVer;
                 statusLabel.ForeColor = Color.FromArgb(194, 65, 12);
-                pathLabel.Text = "建议点「卸载选中」清理本地副本：" + status.ModDir;
+                pathLabel.Text = "请点「卸载选中」清理本地副本：" + status.ModDir;
                 return;
             }
 
@@ -355,14 +364,14 @@ namespace SkylinesMapPlanner.Installer
                 string workshopVer = status.WorkshopVersion;
                 if (string.IsNullOrEmpty(workshopVer))
                 {
-                    statusLabel.Text = "已订阅 Steam 创意工坊（自动更新）";
+                    statusLabel.Text = "已订阅 " + storeName + "（自动更新）";
                 }
                 else
                 {
-                    statusLabel.Text = "已订阅创意工坊 v" + workshopVer + "（自动更新）";
+                    statusLabel.Text = "已订阅 " + storeName + " v" + workshopVer + "（自动更新）";
                 }
                 statusLabel.ForeColor = Color.FromArgb(16, 124, 65);
-                pathLabel.Text = "Steam 创意工坊：" + status.WorkshopDllPath;
+                pathLabel.Text = storeName + "：" + status.WorkshopDllPath;
                 return;
             }
 
@@ -442,25 +451,34 @@ namespace SkylinesMapPlanner.Installer
                 return;
             }
 
-            // 防止玩家在已订阅 CS1 Steam 创意工坊的情况下无意装出第二份本地副本。
-            if (targets.Contains(GameTarget.Cs1))
+            // 防止玩家在已订阅官方平台（CS1 创意工坊 / CS2 Paradox Mods）的情况下无意装出第二份本地副本。
+            for (int i = 0; i < targets.Count; i++)
             {
-                GameInstallStatus cs1Status = ModInstallerCore.Inspect(GameTarget.Cs1, null);
-                if (cs1Status.WorkshopInstalled)
+                GameTarget target = targets[i];
+                GameInstallStatus targetStatus = ModInstallerCore.Inspect(target, null);
+                if (!targetStatus.WorkshopInstalled)
                 {
-                    DialogResult confirm = MessageBox.Show(
-                        this,
-                        "检测到你已经通过 Steam 创意工坊订阅了天际线规划器（ID "
-                            + ModInstallerCore.Cs1WorkshopItemId
-                            + "）。\n\n再安装本地目录副本会导致游戏同时加载两份 Mod，建议直接由 Steam 自动更新。\n确定仍要安装本地副本吗？",
-                        "检测到已订阅创意工坊",
-                        MessageBoxButtons.YesNo,
-                        MessageBoxIcon.Warning,
-                        MessageBoxDefaultButton.Button2);
-                    if (confirm != DialogResult.Yes)
-                    {
-                        return;
-                    }
+                    continue;
+                }
+                string storeName = ModInstallerCore.GetStoreName(target);
+                string storeId = ModInstallerCore.GetStoreItemId(target);
+                string reason = "再安装本地目录副本会导致游戏同时加载两份 Mod，建议直接由官方平台自动更新。";
+                if (target == GameTarget.Cs2)
+                {
+                    reason = "CS2 会优先加载本地目录副本并跳过 Paradox Mods 订阅更新，之后可能因旧版残留引发闪退。建议直接由 Paradox Mods 自动更新。";
+                }
+                DialogResult confirm = MessageBox.Show(
+                    this,
+                    "检测到你已经通过 " + storeName + " 订阅了天际线规划器（ID "
+                        + storeId
+                        + "）。\n\n" + reason + "\n确定仍要安装本地副本吗？",
+                    "检测到已订阅官方 Mod",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2);
+                if (confirm != DialogResult.Yes)
+                {
+                    return;
                 }
             }
 

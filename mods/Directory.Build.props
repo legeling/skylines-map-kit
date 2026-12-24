@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <!-- 所有游戏内 Mod、共享核心库与 Windows 安装器共用此单一版本号真源。 -->
-    <Version>1.0.3</Version>
+    <Version>1.0.4</Version>
   </PropertyGroup>
 </Project>

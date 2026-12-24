@@ -141,6 +141,7 @@ namespace SkylinesMapPlanner.CS1
         private UIButton search;
         private bool online;
         private bool opened;
+        private bool opacityDirty;
         private UIScrollablePanel list;
         private UILabel status;
         private UILabel percentage;
@@ -447,8 +448,9 @@ namespace SkylinesMapPlanner.CS1
             slider.value = session.Layers.Opacity;
             slider.eventValueChanged += (sender, value) =>
             {
+                // 拖动期间仅实时刷新百分比，松开鼠标后再重建几何，避免大规划在老 Mono 下掉帧。
                 session.Layers.Opacity = value;
-                session.Rebuild();
+                opacityDirty = true;
                 ShowOpacity();
             };
         }
@@ -903,6 +905,11 @@ namespace SkylinesMapPlanner.CS1
         /// <summary>由常驻管理器转发更新，面板隐藏时快捷键和测绘结果仍然生效。</summary>
         internal void Tick()
         {
+            if (opacityDirty && !Input.GetMouseButton(0))
+            {
+                opacityDirty = false;
+                session.Rebuild();
+            }
             if (session.Update())
             {
                 if (session.OnlineImported)

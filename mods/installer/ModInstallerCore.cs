@@ -60,10 +60,19 @@ namespace SkylinesMapPlanner.Installer
         internal const string Cs1WorkshopAppId = "255710";
         internal const string Cs1WorkshopItemId = "3861079348";
         internal const string Cs1WorkshopUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348";
+        internal const string Cs2ParadoxModId = "173664";
+        internal const string Cs2ParadoxModUrl = "https://mods.paradoxplaza.com/mods/173664/Windows";
 
-        private const string FallbackVersion = "1.0.2";
+        private const string FallbackVersion = "1.0.4";
         private const string SteamRegistrySubKey = @"Software\Valve\Steam";
         private const string SteamPathValueName = "SteamPath";
+        private const string Cs2CacheFolderName = ".cache";
+        private const string Cs2ModsFolderName = "Mods";
+        private static readonly string[] Cs2SubscribedRoots =
+        {
+            "pdx_mods",
+            "mods_subscribed"
+        };
         private const string Cs1ResourcePrefix = "SkylinesMapPlanner.Installer.Payloads.cs1.";
         private const string Cs2ResourcePrefix = "SkylinesMapPlanner.Installer.Payloads.cs2.";
         private static readonly string[] Cs1Files =
@@ -105,7 +114,7 @@ namespace SkylinesMapPlanner.Installer
             }
             status.InstalledVersion = ReadInstalledVersion(dllPath);
 
-            // 仅在检查真实本机环境时扫描 Steam 创意工坊，避免影响自定义隔离目录测试。
+            // 检查官方订阅渠道：CS1 仅在真实本机目录扫描 Steam 创意工坊，CS2 检查当前用户数据目录下的 Paradox Mods 缓存。
             if (target == GameTarget.Cs1 && string.IsNullOrEmpty(customUserDataDir))
             {
                 string workshopDll = FindCs1WorkshopDll();
@@ -116,7 +125,101 @@ namespace SkylinesMapPlanner.Installer
                     status.WorkshopVersion = ReadInstalledVersion(workshopDll);
                 }
             }
+            else if (target == GameTarget.Cs2)
+            {
+                string paradoxDll = FindCs2ParadoxModDll(userDataDir);
+                if (!string.IsNullOrEmpty(paradoxDll))
+                {
+                    status.WorkshopInstalled = true;
+                    status.WorkshopDllPath = paradoxDll;
+                    status.WorkshopVersion = ReadInstalledVersion(paradoxDll);
+                }
+            }
             return status;
+        }
+
+        /// <summary>在 CS2 用户数据缓存目录中查找已订阅的 Paradox Mods 天际线规划器 DLL。</summary>
+        internal static string FindCs2ParadoxModDll(string userDataDir)
+        {
+            if (string.IsNullOrEmpty(userDataDir))
+            {
+                return "";
+            }
+            string cacheModsRoot = Path.Combine(Path.Combine(userDataDir, Cs2CacheFolderName), Cs2ModsFolderName);
+            if (!Directory.Exists(cacheModsRoot))
+            {
+                return "";
+            }
+
+            string bestDll = "";
+            string bestVersion = "";
+            string prefix = Cs2ParadoxModId + "_";
+            for (int r = 0; r < Cs2SubscribedRoots.Length; r++)
+            {
+                string subRoot = Path.Combine(cacheModsRoot, Cs2SubscribedRoots[r]);
+                if (!Directory.Exists(subRoot))
+                {
+                    continue;
+                }
+
+                string[] dirs;
+                try
+                {
+                    dirs = Directory.GetDirectories(subRoot);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                for (int i = 0; i < dirs.Length; i++)
+                {
+                    string folderName = Path.GetFileName(dirs[i]);
+                    bool matched = string.Equals(folderName, Cs2ParadoxModId, StringComparison.OrdinalIgnoreCase)
+                        || folderName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+                    if (!matched)
+                    {
+                        continue;
+                    }
+
+                    string dllPath = Path.Combine(dirs[i], ModDllName);
+                    if (!File.Exists(dllPath))
+                    {
+                        continue;
+                    }
+
+                    string foundVersion = ReadInstalledVersion(dllPath);
+                    if (string.IsNullOrEmpty(bestDll) || ReleaseUpdater.CompareVersions(foundVersion, bestVersion) > 0)
+                    {
+                        bestDll = dllPath;
+                        bestVersion = foundVersion;
+                    }
+                }
+            }
+
+            return bestDll;
+        }
+
+        /// <summary>返回指定游戏代际对应的官方订阅平台名称。</summary>
+        internal static string GetStoreName(GameTarget target)
+        {
+            if (target == GameTarget.Cs1)
+            {
+                return "Steam 创意工坊";
+            }
+
+            return "Paradox Mods";
+        }
+
+        /// <summary>返回指定游戏代际对应的官方订阅模组 ID。</summary>
+        internal static string GetStoreItemId(GameTarget target)
+        {
+            if (target == GameTarget.Cs1)
+            {
+                return Cs1WorkshopItemId;
+            }
+
+            return Cs2ParadoxModId;
         }
 
         /// <summary>在所有已配置的 Steam 游戏库中查找是否已订阅 CS1 创意工坊版天际线规划器。</summary>

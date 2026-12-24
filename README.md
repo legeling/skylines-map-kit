@@ -24,7 +24,7 @@
   &nbsp;·&nbsp;
   <a href="https://mods.paradoxplaza.com/mods/173664/Windows">CS2 Paradox Mods</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.3">Release v1.0.3</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.4">Release v1.0.4</a>
   &nbsp;·&nbsp;
   <a href="mods/README.md">游戏内 Mod 文档</a>
   &nbsp;·&nbsp;

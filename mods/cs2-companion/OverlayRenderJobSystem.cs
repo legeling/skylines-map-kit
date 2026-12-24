@@ -143,8 +143,12 @@ namespace SkylinesMapPlanner.CS2
                 var segment = new Line3.Segment(start, previousEnd);
                 if (line.Dashed)
                 {
+                    // 显式开启地形投影标志，避免地下线路与空间不足红虚框在起伏山地穿山或悬空。
                     buffer.DrawDashedLine(
                         color,
+                        color,
+                        NoOutline,
+                        OverlayRenderSystem.StyleFlags.Projected,
                         segment,
                         line.WidthM,
                         OverlayGeometry.DashM,
