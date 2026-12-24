@@ -24,7 +24,7 @@
   &nbsp;·&nbsp;
   <a href="https://mods.paradoxplaza.com/mods/173664/Windows">CS2 Paradox Mods</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.1">Release v1.0.1</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.2">Release v1.0.2</a>
   &nbsp;·&nbsp;
   <a href="mods/README.md">游戏内 Mod 文档</a>
   &nbsp;·&nbsp;
@@ -57,7 +57,7 @@
 
 1. **在游戏里导出当前地图（或直接搜在线规划）**
    - 安装 **天际线规划器 Mod**（CS1 直接在 Steam 创意工坊订阅，CS2 直接在 Paradox Mods 订阅；离线或非工坊环境也可使用下方 Windows 安装器或一行命令）；
-   - 进图后点击 **「导出地图并复制 AI 提示词」**（同地图无地形/路网变化自动去重，不生成冗余副本），或直接点击 **「搜当前地图在线规划」**，从官网 [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com) 自动匹配并一键下载当前地图的公开方案。
+   - 进图后点 **CS1 右下角「规划图」按钮** 或 **CS2 左上角常驻罗盘按钮** 打开浮窗面板，点 **「导出地图并复制 AI 提示词」**（同地图无地形/路网变化自动去重，不生成冗余副本），或直接点 **「搜当前地图在线规划」**，从官网 [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com) 自动匹配并一键下载当前地图的公开方案。
 2. **粘贴给本地 AI 助手规划，或拖进官网工作台**
    - 将剪贴板里的通用提示词发给任意本地 AI 助手（Codex、Cursor、Antigravity 等）——即使本机还没装过 Skill 或 CLI，提示词也会引导助手自动检查并装齐工具，基于实测地形 `map.project.json` 完成真 1:1 规划、自动校验并把 `.smp.json` 存回同一个地图目录；
    - 也可以把 `map.project.json` 拖到 **[https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)** 在线微调、看 3D 白模和导出高清总规展板。

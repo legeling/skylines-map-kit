@@ -24,7 +24,7 @@
   &nbsp;·&nbsp;
   <a href="https://mods.paradoxplaza.com/mods/173664/Windows">CS2 Paradox Mods</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.1">Release v1.0.1</a>
+  <a href="https://github.com/legeling/skylines-map-kit/releases/tag/v1.0.2">Release v1.0.2</a>
   &nbsp;·&nbsp;
   <a href="mods/README.en.md">In-Game Mod Docs</a>
   &nbsp;·&nbsp;
@@ -57,7 +57,7 @@ All exported maps and city plans are stored in one unified workspace under your 
 
 1. **Export your active map in-game (or search online plans)**
    - Install **Skylines Map Planner Mod** directly from Steam Workshop (CS1) or Paradox Mods (CS2), or use the Windows Mod Manager / shell scripts below for offline installs.
-   - Click **Export Map & Copy AI Prompt** (automatic content deduplication prevents duplicate files when terrain/roads haven't changed), or click **Search Online Plans** to match and download public builds from [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com).
+   - Click the **bottom-right Planner button (CS1)** or **top-left compass button (CS2)** to open the in-game floating panel, then click **Export Map & Copy AI Prompt** (automatic content deduplication prevents duplicate files when terrain/roads haven't changed), or click **Search Online Plans** to match and download public builds from [skylines.lingxiaotian.com](https://skylines.lingxiaotian.com).
 2. **Paste into any local AI agent, or open in the Web Studio**
    - Paste the copied universal prompt into your local AI coding assistant (Codex, Cursor, Antigravity, etc.). Even on a fresh machine, the prompt guides the agent to verify/install the Skill and zero-Node `smp` CLI, plan against your real `map.project.json`, run audits, and save the `.smp.json` plan back into the same map folder.
    - Or drop `map.project.json` into **[https://skylines.lingxiaotian.com](https://skylines.lingxiaotian.com)** to inspect 3D massing and refine layouts visually.

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Colossal.IO.AssetDatabase;
 using SkylinesMapPlanner.Core;
@@ -13,7 +14,9 @@ namespace SkylinesMapPlanner.CS2
     public sealed class Mod : IMod
     {
         internal const string Name = "SkylinesMapPlanner";
-        private const string ActiveGuardName = "SkylinesMapPlanner.CS2.ActiveGuard";
+        private const string OwnerKey = "SkylinesMapPlanner.CS2.Owner";
+        private const int MultipleCopies = 2;
+        private const string LogTag = "[SkylinesMapPlanner] ";
         internal const string ToggleOverlayAction = "TogglePlannerOverlay";
         internal const string ToggleZonesAction = "TogglePlannerZones";
         internal const string ToggleArterialsAction = "TogglePlannerArterials";
@@ -23,7 +26,7 @@ namespace SkylinesMapPlanner.CS2
         internal const string ToggleGridAction = "TogglePlannerGrid";
         internal const string CycleElevationAction = "CyclePlannerElevation";
 
-
+        internal static bool DuplicateDetected { get; private set; }
         internal static CompanionSettings Settings { get; private set; }
         internal static ProxyAction ToggleOverlayShortcut { get; private set; }
         internal static ProxyAction ToggleZonesShortcut { get; private set; }
@@ -34,34 +37,88 @@ namespace SkylinesMapPlanner.CS2
         internal static ProxyAction ToggleGridShortcut { get; private set; }
         internal static ProxyAction CycleElevationShortcut { get; private set; }
 
-        private readonly Dictionary<string, PlannerLocale> sources = new Dictionary<string, PlannerLocale>();
-        private GameObject activeGuard;
+        private Dictionary<string, PlannerLocale> sources;
+        private bool optionsRegistered;
 
-        /// <summary>注册原生快捷键与选项；主循环处理输入，渲染阶段只提交一遍图元。</summary>
-        /// <exception cref="System.InvalidOperationException">游戏尚未初始化设置或输入系统。</exception>
+        /// <summary>游戏跳过 IMod 构造函数。所有实例资源必须从 OnLoad 开始创建。</summary>
+        /// <exception cref="Exception">必需的游戏系统注册失败时先回收本次注册，再交由游戏记录失败。</exception>
         public void OnLoad(UpdateSystem updateSystem)
         {
-            // 跨程序集防双开：同时装有 Paradox Mods 订阅版与本地目录副本时，仅允许首份实例注册系统与渲染。
-            if (GameObject.Find(ActiveGuardName) != null)
+            if (!ClaimOwnership())
             {
-                int loadedCopies = PlannerText.CountLoadedModAssemblies();
-                if (loadedCopies < 2)
-                {
-                    loadedCopies = 2;
-                }
-                Debug.LogWarning("[SkylinesMapPlanner] " + PlannerText.DuplicateInstallWarning(loadedCopies).Get(CompanionSettings.IsChineseLocale()));
                 return;
             }
-            activeGuard = new GameObject(ActiveGuardName);
-            Object.DontDestroyOnLoad(activeGuard);
 
-            Settings = new CompanionSettings(this);
+            string phase = "settings";
+            try
+            {
+                // ModSetting 构造时按 id 登记自身，最后构造的必须是游戏实际使用的设置。
+                var defaults = new CompanionSettings(this);
+                Settings = new CompanionSettings(this);
+                AssetDatabase.global.LoadSettings(Name, Settings, defaults);
+
+                phase = "localization";
+                RegisterLocales();
+                phase = "options";
+                Settings.RegisterInOptionsUI();
+                optionsRegistered = true;
+                phase = "bindings";
+                RegisterActions();
+
+                phase = "systems";
+                updateSystem.UpdateAt<CompanionMainLoop>(SystemUpdatePhase.MainLoop);
+                updateSystem.UpdateAt<OverlayRenderJobSystem>(SystemUpdatePhase.Rendering);
+                updateSystem.UpdateAt<PlannerUISystem>(SystemUpdatePhase.UIUpdate);
+                Debug.Log(LogTag + "v" + PlannerText.ModVersion() + " loaded, locales=" + sources.Count);
+            }
+            catch (Exception error)
+            {
+                Debug.LogError(LogTag + "OnLoad failed at " + phase + ": " + error);
+                OnDispose();
+                throw;
+            }
+        }
+
+        /// <summary>同进程内只有首个实例可以登记系统。托管所有权在卸载时同步撤销，不依赖场景对象销毁帧。</summary>
+        private bool ClaimOwnership()
+        {
+            var domain = AppDomain.CurrentDomain;
+            var owner = domain.GetData(OwnerKey) as Action;
+            if (owner != null)
+            {
+                if (!ReferenceEquals(owner.Target, this))
+                {
+                    // 两个不同程序集各自有静态字段，必须通知真正绘制浮窗的那个实例。
+                    owner();
+                }
+                return false;
+            }
+
+            sources = new Dictionary<string, PlannerLocale>(StringComparer.OrdinalIgnoreCase);
+            DuplicateDetected = PlannerText.CountLoadedModAssemblies() >= MultipleCopies;
+            domain.SetData(OwnerKey, new Action(ReportDuplicate));
+            return true;
+        }
+
+        /// <summary>用实例方法标识当前持有者，重复加载不改变已有设置。</summary>
+        private void ReportDuplicate()
+        {
+            DuplicateDetected = true;
+            Debug.LogWarning(LogTag + "Duplicate installation skipped.");
+        }
+
+        /// <summary>按完整区域标识配对注册和注销。跳过重复区域，避免重复订阅同一字典。</summary>
+        private void RegisterLocales()
+        {
             var chinese = new PlannerLocale(Settings, true);
             var english = new PlannerLocale(Settings, false);
             var locales = GameManager.instance.localizationManager;
-            // 本地化系统按完整区域标识查找，不会为日语、德语等自动复用 en-US。
             foreach (string id in locales.GetSupportedLocales())
             {
+                if (string.IsNullOrEmpty(id) || sources.ContainsKey(id))
+                {
+                    continue;
+                }
                 var source = english;
                 if (PlannerText.IsChinese(id))
                 {
@@ -70,10 +127,12 @@ namespace SkylinesMapPlanner.CS2
                 locales.AddSource(id, source);
                 sources.Add(id, source);
             }
-            Settings.RegisterInOptionsUI();
-            Settings.RegisterKeyBindings();
-            AssetDatabase.global.LoadSettings(Name, Settings, new CompanionSettings(this));
+        }
 
+        /// <summary>设置加载后启用游戏创建的动作，避免使用默认对象覆盖玩家改键。</summary>
+        private static void RegisterActions()
+        {
+            Settings.RegisterKeyBindings();
             ToggleOverlayShortcut = EnableAction(ToggleOverlayAction);
             ToggleZonesShortcut = EnableAction(ToggleZonesAction);
             ToggleArterialsShortcut = EnableAction(ToggleArterialsAction);
@@ -82,11 +141,9 @@ namespace SkylinesMapPlanner.CS2
             ToggleNotesShortcut = EnableAction(ToggleNotesAction);
             ToggleGridShortcut = EnableAction(ToggleGridAction);
             CycleElevationShortcut = EnableAction(CycleElevationAction);
-
-            updateSystem.UpdateAt<CompanionMainLoop>(SystemUpdatePhase.MainLoop);
-            updateSystem.UpdateAt<OverlayRenderJobSystem>(SystemUpdatePhase.Rendering);
         }
 
+        /// <summary>只启用实际存在的快捷键动作。</summary>
         private static ProxyAction EnableAction(string actionName)
         {
             ProxyAction action = Settings.GetAction(actionName);
@@ -97,6 +154,7 @@ namespace SkylinesMapPlanner.CS2
             return action;
         }
 
+        /// <summary>禁用并丢弃旧动作引用，避免换世界后继续响应。</summary>
         private static ProxyAction DisableAction(ProxyAction action)
         {
             if (action != null)
@@ -109,6 +167,51 @@ namespace SkylinesMapPlanner.CS2
         /// <summary>禁用动作、释放测绘会话并撤销选项和字典，允许同进程重新启用。</summary>
         public void OnDispose()
         {
+            var domain = AppDomain.CurrentDomain;
+            var owner = domain.GetData(OwnerKey) as Action;
+            if (owner == null || !ReferenceEquals(owner.Target, this))
+            {
+                return;
+            }
+
+            try
+            {
+                DisableActions();
+                Settings?.CloseSession();
+                if (optionsRegistered)
+                {
+                    Settings.UnregisterInOptionsUI();
+                }
+            }
+            finally
+            {
+                optionsRegistered = false;
+                Settings = null;
+                domain.SetData(OwnerKey, null);
+                RemoveLocales();
+            }
+        }
+
+        /// <summary>失败回滚和正常卸载共用同一条注销路径，未进入注册阶段时无需访问游戏单例。</summary>
+        private void RemoveLocales()
+        {
+            foreach (var source in sources)
+            {
+                try
+                {
+                    GameManager.instance?.localizationManager?.RemoveSource(source.Key, source.Value);
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                }
+            }
+            sources.Clear();
+        }
+
+        /// <summary>对称停用已注册的按键。</summary>
+        private static void DisableActions()
+        {
             ToggleOverlayShortcut = DisableAction(ToggleOverlayShortcut);
             ToggleZonesShortcut = DisableAction(ToggleZonesShortcut);
             ToggleArterialsShortcut = DisableAction(ToggleArterialsShortcut);
@@ -117,26 +220,6 @@ namespace SkylinesMapPlanner.CS2
             ToggleNotesShortcut = DisableAction(ToggleNotesShortcut);
             ToggleGridShortcut = DisableAction(ToggleGridShortcut);
             CycleElevationShortcut = DisableAction(CycleElevationShortcut);
-
-            if (Settings != null)
-            {
-                Settings.CloseSession();
-                Settings.UnregisterInOptionsUI();
-                var locales = GameManager.instance.localizationManager;
-                // 按实际注册记录注销，避免玩家切换语言后留下旧字典。
-                foreach (var source in sources)
-                {
-                    locales.RemoveSource(source.Key, source.Value);
-                }
-                sources.Clear();
-                Settings = null;
-            }
-
-            if (activeGuard != null)
-            {
-                Object.Destroy(activeGuard);
-                activeGuard = null;
-            }
         }
     }
 }

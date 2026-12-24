@@ -194,7 +194,7 @@ namespace SkylinesMapPlanner.Core.Tests
         public void VersionAndDuplicateInstallWarning()
         {
             Assert.Matches(@"^\d+\.\d+\.\d+$", PlannerText.ModVersion());
-            Assert.Equal("1.0.1", PlannerText.ModVersion());
+            Assert.Equal("1.0.2", PlannerText.ModVersion());
             PlannerText warning = PlannerText.DuplicateInstallWarning(2);
             Assert.Contains("2", warning.Get(true));
             Assert.Contains("重复", warning.Get(true));

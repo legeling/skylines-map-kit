@@ -1,0 +1,11 @@
+{
+  "name": "skylines-map-planner-cs2-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.24"
+  }
+}

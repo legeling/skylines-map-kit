@@ -40,28 +40,55 @@ cp "${PROPS_DIR}/Screenshots/"*.png "${STAGING_DIR}/Properties/Screenshots/"
 
 if [ "${COMMAND}" != "Update" ]; then
   if [ -n "${DLL_INPUT}" ]; then
-    cp "${DLL_INPUT}" "${STAGING_DIR}/content/SkylinesMapPlanner.dll"
+    FOUND_DLL="${DLL_INPUT}"
   else
     ZIP_PATH="${STAGING_DIR}/SkylinesMapPlanner-CS2-Mod.zip"
     ZIP_URL="https://github.com/${REPO_SLUG}/releases/latest/download/SkylinesMapPlanner-CS2-Mod.zip"
     echo "正在从 GitHub Releases 最新正式版下载 CS2 Mod：${ZIP_URL}"
     curl -fsSL "${ZIP_URL}" -o "${ZIP_PATH}"
-    unzip -oq "${ZIP_PATH}" -d "${STAGING_DIR}/unzipped"
-    FOUND_DLL="$(find "${STAGING_DIR}/unzipped" -name 'SkylinesMapPlanner.dll' | head -n 1)"
-    cp "${FOUND_DLL}" "${STAGING_DIR}/content/SkylinesMapPlanner.dll"
+    # Windows Compress-Archive 会写反斜杠。只读取指定文件流，不把 ZIP 路径直接展开到磁盘。
+    unzip -tq "${ZIP_PATH}"
+    PREFIX="SkylinesMapPlanner?"
+    if unzip -Z1 "${ZIP_PATH}" | grep -Fxq 'SkylinesMapPlanner.dll'; then
+      PREFIX=""
+    fi
+    for ext in dll mjs css; do
+      name="SkylinesMapPlanner.${ext}"
+      unzip -p "${ZIP_PATH}" "${PREFIX}${name}" > "${STAGING_DIR}/${name}"
+    done
+    FOUND_DLL="${STAGING_DIR}/SkylinesMapPlanner.dll"
   fi
+
+  # 模块和样式必须与同一次构建的 DLL 一起发布，避免旧版 ZIP 或单 DLL 覆盖线上正常包。
+  if [ ! -s "${FOUND_DLL}" ]; then
+    echo "[ERROR] 未找到 CS2 DLL" >&2
+    exit 1
+  fi
+  cp "${FOUND_DLL}" "${STAGING_DIR}/content/SkylinesMapPlanner.dll"
+  for ext in mjs css; do
+    sidecar="$(dirname "${FOUND_DLL}")/SkylinesMapPlanner.${ext}"
+    if [ ! -s "${sidecar}" ]; then
+      echo "[ERROR] CS2 UI 文件缺失：${sidecar}" >&2
+      exit 1
+    fi
+    cp "${sidecar}" "${STAGING_DIR}/content/"
+  done
+  VERSION="$(sed -n 's/.*<ModVersion Value="\([^"]*\)".*/\1/p' "${CONFIG_XML}")"
+  MODULE="${STAGING_DIR}/content/SkylinesMapPlanner.mjs"
+  grep -Fxq ' * Id: SkylinesMapPlanner' "${MODULE}"
+  grep -Fxq " * Version: ${VERSION}" "${MODULE}" || {
+    echo "[ERROR] CS2 UI 与发布清单版本不一致" >&2
+    exit 1
+  }
 fi
 
 TAR_PATH="${STAGING_DIR}/stage.tar.gz"
 COPYFILE_DISABLE=1 tar --exclude='._*' -czf "${TAR_PATH}" -C "${STAGING_DIR}" Properties content
 
 echo "正在同步到 ${SSH_HOST} 并执行 ModPublisher.exe ${COMMAND} ..."
-base64 -b 76 -i "${TAR_PATH}" | ssh "${SSH_HOST}" 'findstr "^" > "%TEMP%\smp-cs2-pdx-cli.tar.gz.b64"'
+base64 < "${TAR_PATH}" | fold -w 76 | ssh "${SSH_HOST}" 'findstr "^" > "%TEMP%\smp-cs2-pdx-cli.tar.gz.b64"'
 
-ENC="$(python3 -c '
-import base64, sys
-cmd = sys.argv[1]
-ps = r"""
+ENC="$(sed "s/__CMD__/${COMMAND}/g" <<'POWERSHELL' | iconv -f utf-8 -t utf-16le | base64 | tr -d '\n'
 $ErrorActionPreference = "Stop"
 $dir = Join-Path $env:TEMP "smp-cs2-pdx-cli"
 if (Test-Path $dir) { Remove-Item -Recurse -Force $dir }
@@ -70,6 +97,7 @@ $b64 = [IO.File]::ReadAllText("$env:TEMP\smp-cs2-pdx-cli.tar.gz.b64")
 $tarPath = Join-Path $env:TEMP "smp-cs2-pdx-cli.tar.gz"
 [IO.File]::WriteAllBytes($tarPath, [Convert]::FromBase64String($b64))
 tar -xzf $tarPath -C $dir
+if ($LASTEXITCODE) { throw "Invalid staging archive." }
 
 $candidates = @(
   "E:\SteamLibrary\steamapps\common\Cities Skylines II\Cities2_Data\Content\Game\.ModdingToolchain\ModPublisher\ModPublisher.exe",
@@ -88,12 +116,16 @@ $contentDir = Join-Path $dir "content"
 if ("__CMD__" -eq "Update") {
   & $pub Update $xmlPath -v
 } else {
+  $version = ([xml](Get-Content -LiteralPath $xmlPath -Raw -Encoding UTF8)).Publish.ModVersion.Value
+  $dll = Join-Path $contentDir "SkylinesMapPlanner.dll"
+  if ([Reflection.AssemblyName]::GetAssemblyName($dll).Version.ToString(3) -ne $version) {
+    throw "DLL version does not match PublishConfiguration.xml."
+  }
   & $pub __CMD__ $xmlPath -c $contentDir -v
 }
 exit $LASTEXITCODE
-""".replace("__CMD__", cmd)
-print(base64.b64encode(ps.encode("utf-16le")).decode())
-' "${COMMAND}")"
+POWERSHELL
+)"
 
 ssh "${SSH_HOST}" "powershell -NoProfile -EncodedCommand ${ENC}"
 echo "[OK] CS2 Paradox Mods 更新完成：https://mods.paradoxplaza.com/mods/173664/Windows"

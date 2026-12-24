@@ -15,7 +15,7 @@ using SkylinesMapPlanner.Core;
 
 namespace SkylinesMapPlanner.CS2
 {
-    /// <summary>全部交互使用游戏原生设置组件与原生快捷键，无需离开游戏即可秒切图层。</summary>
+    /// <summary>选项、浮窗和快捷键共用本实例，主循环统一消费导出请求和后台结果。</summary>
     [FileLocation(Mod.Name)]
     [SettingsUIGroupOrder(
         Sources,
@@ -76,7 +76,7 @@ namespace SkylinesMapPlanner.CS2
         internal const string Shortcuts = "Shortcuts";
         private const string ElevationButtonGroup = "ElevationFilter";
         private const string PresetButtonGroup = "LayerPresets";
-        private const float Percent = 100f;
+        internal const float Percent = 100f;
         private const float Step = 1f;
 
         private int version;
@@ -112,6 +112,8 @@ namespace SkylinesMapPlanner.CS2
             return new PlannerText("工作目录未更改：" + reason.Get(true), "Workspace unchanged. " + reason.Get(false));
         }
         private bool exportPending;
+        internal bool InCity { get { return city != null; } }
+        internal bool ExportPending { get { return exportPending; } }
         internal PlanSession Session { get; private set; }
 
         /// <summary>默认设置对象也由资产数据库构造，因此构造期间不启动游戏会话。</summary>
@@ -362,6 +364,7 @@ namespace SkylinesMapPlanner.CS2
             set { }
         }
 
+        [SettingsUIValueVersion(typeof(CompanionSettings), nameof(GetVersion))]
         [SettingsUISection(Tab, Display)]
         public bool ShowOverlay { get; set; }
 
@@ -429,21 +432,27 @@ namespace SkylinesMapPlanner.CS2
             set { ApplyPreset(LayerPreset.TransitOnly); }
         }
 
+        [SettingsUIValueVersion(typeof(CompanionSettings), nameof(GetVersion))]
         [SettingsUISection(Tab, Display)]
         public bool Zones { get; set; }
 
+        [SettingsUIValueVersion(typeof(CompanionSettings), nameof(GetVersion))]
         [SettingsUISection(Tab, Display)]
         public bool Arterials { get; set; }
 
+        [SettingsUIValueVersion(typeof(CompanionSettings), nameof(GetVersion))]
         [SettingsUISection(Tab, Display)]
         public bool Highways { get; set; }
 
+        [SettingsUIValueVersion(typeof(CompanionSettings), nameof(GetVersion))]
         [SettingsUISection(Tab, Display)]
         public bool Transit { get; set; }
 
+        [SettingsUIValueVersion(typeof(CompanionSettings), nameof(GetVersion))]
         [SettingsUISection(Tab, Display)]
         public bool Notes { get; set; }
 
+        [SettingsUIValueVersion(typeof(CompanionSettings), nameof(GetVersion))]
         [SettingsUISection(Tab, Display)]
         public bool ShowCalibration { get; set; }
 
@@ -453,6 +462,7 @@ namespace SkylinesMapPlanner.CS2
             step = Step,
             scalarMultiplier = Percent,
             unit = Unit.kPercentage)]
+        [SettingsUIValueVersion(typeof(CompanionSettings), nameof(GetVersion))]
         [SettingsUISection(Tab, Display)]
         public float Opacity { get; set; }
 
@@ -704,6 +714,8 @@ namespace SkylinesMapPlanner.CS2
             layers.ShowCalibration = ShowCalibration;
             layers.Opacity = opacity;
             Session.Rebuild();
+            // 选项页和热键改动也通知浮窗，空闲帧无需重发规划列表。
+            version++;
         }
 
         /// <summary>由主循环处理本地导出和快捷键，玩家在画面里无需打开菜单即可秒切图层。</summary>
@@ -782,6 +794,60 @@ namespace SkylinesMapPlanner.CS2
         private static bool Triggered(ProxyAction action)
         {
             return action != null && action.WasPerformedThisFrame();
+        }
+
+        /// <summary>将界面命令限制为已知选项；文件名和在线 ID 仍由会话或已扫描列表核对。</summary>
+        /// <exception cref="ArgumentException">重建图元时规划的地图版本或图幅无效。</exception>
+        internal void PanelCommand(string action, string value)
+        {
+            if (Session == null || !InCity)
+            {
+                return;
+            }
+
+            switch (action)
+            {
+                case nameof(Export): Export = true; return;
+                case nameof(OpenWorkspace): OpenWorkspace = true; return;
+                case nameof(OpenWebsite): OpenWebsite = true; return;
+                case nameof(SearchOnline): SearchOnline = true; return;
+                case nameof(OnlinePlan): OnlinePlan = value; return;
+                case nameof(ToggleMaps): ToggleMaps = true; return;
+                case nameof(Refresh): Refresh = true; return;
+                case nameof(Import): Import = true; return;
+                case nameof(Inbox):
+                    // 同名文件可能刚被 AI 覆盖，重选当前行也要重新加载并打开叠图。
+                    Session.Select(value);
+                    ShowOverlay = Session.Layers.Visible;
+                    version++;
+                    return;
+                case nameof(LevelAll): LevelAll = true; return;
+                case nameof(LevelGround): LevelGround = true; return;
+                case nameof(LevelUnderground): LevelUnderground = true; return;
+                case nameof(LevelElevated): LevelElevated = true; return;
+                case nameof(PresetAll): PresetAll = true; break;
+                case nameof(PresetHighways): PresetHighways = true; break;
+                case nameof(PresetRoadsAndZones): PresetRoadsAndZones = true; break;
+                case nameof(PresetTransit): PresetTransit = true; break;
+                case nameof(ShowOverlay): ShowOverlay = !ShowOverlay; break;
+                case nameof(Zones): Zones = !Zones; break;
+                case nameof(Arterials): Arterials = !Arterials; break;
+                case nameof(Highways): Highways = !Highways; break;
+                case nameof(Transit): Transit = !Transit; break;
+                case nameof(Notes): Notes = !Notes; break;
+                case nameof(ShowCalibration): ShowCalibration = !ShowCalibration; break;
+                case nameof(Opacity):
+                    if (!int.TryParse(value, out int percent))
+                    {
+                        return;
+                    }
+                    Opacity = Math.Max(LayerVisibility.MinOpacity, Math.Min(LayerVisibility.MaxOpacity, percent / Percent));
+                    break;
+                default: return;
+            }
+
+            SyncLayers();
+            ApplyAndSave();
         }
 
         /// <summary>退出城市时取消未开始的导出并释放图元数组。</summary>

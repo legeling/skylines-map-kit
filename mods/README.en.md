@@ -45,8 +45,8 @@ This directory contains the native in-game mods, shared C# core library, unit te
   - Hovering over any road, interchange, or zone displays a live identification bar; toggle the legend card or active-map filter directly in the panel.
   - Shortcuts: `Ctrl+Shift+M` toggle panel, `Ctrl+Shift+H` toggle overlay, `Ctrl+Shift+0` cycle elevation layer (All / Underground / Ground / Elevated), `Ctrl+Shift+1~5` toggle individual layers, `Ctrl+Shift+G` toggle reference grid.
 - **CS2**:
-  - Open `Esc → Options → Skylines Map Planner` to export the current map, copy the AI prompt, search online plans, and switch presets or elevation filters.
-  - Shortcuts: `Ctrl+Shift+M` toggle overlay, `Ctrl+Shift+L` cycle elevation layer, `Ctrl+Shift+1~5` toggle individual layers, `Ctrl+Shift+G` toggle reference grid (all rebindable).
+  - Top-left persistent **compass toolbar button** (left-click toggles the floating control panel, right-click toggles overlay visibility): export your map & copy the AI prompt, browse local or online plans, switch presets/elevation/layers/opacity, and open the legend directly in-game.
+  - Open `Esc → Options → Skylines Map Planner` to customize the workspace folder and rebind shortcuts (`Ctrl+Shift+M` toggle overlay, `Ctrl+Shift+L` cycle elevation layer, `Ctrl+Shift+1~5` toggle individual layers, `Ctrl+Shift+G` toggle reference grid).
 
 ## Building & Testing Locally
 

@@ -26,6 +26,7 @@ namespace SkylinesMapPlanner.Installer
         public string DllPath;
         public bool GameDataDetected;
         public bool ModInstalled;
+        public bool MissingInterface;
         public string InstalledVersion;
         public bool WorkshopInstalled;
         public string WorkshopDllPath;
@@ -51,6 +52,8 @@ namespace SkylinesMapPlanner.Installer
     {
         internal const string ModFolderName = "SkylinesMapPlanner";
         internal const string ModDllName = "SkylinesMapPlanner.dll";
+        internal const string ModuleName = ModFolderName + ".mjs";
+        internal const string StylesName = ModFolderName + ".css";
         internal const string ModReadmeName = "README.txt";
         internal const string WebsiteUrl = "https://skylines.lingxiaotian.com";
         internal const string RepoUrl = "https://github.com/legeling/skylines-map-kit";
@@ -58,11 +61,21 @@ namespace SkylinesMapPlanner.Installer
         internal const string Cs1WorkshopItemId = "3861079348";
         internal const string Cs1WorkshopUrl = "https://steamcommunity.com/sharedfiles/filedetails/?id=3861079348";
 
-        private const string FallbackVersion = "1.0.1";
+        private const string FallbackVersion = "1.0.2";
         private const string SteamRegistrySubKey = @"Software\Valve\Steam";
         private const string SteamPathValueName = "SteamPath";
-        private const string Cs1ResourceName = "SkylinesMapPlanner.Installer.Payloads.cs1.SkylinesMapPlanner.dll";
-        private const string Cs2ResourceName = "SkylinesMapPlanner.Installer.Payloads.cs2.SkylinesMapPlanner.dll";
+        private const string Cs1ResourcePrefix = "SkylinesMapPlanner.Installer.Payloads.cs1.";
+        private const string Cs2ResourcePrefix = "SkylinesMapPlanner.Installer.Payloads.cs2.";
+        private static readonly string[] Cs1Files =
+        {
+            ModDllName
+        };
+        private static readonly string[] Cs2Files =
+        {
+            ModuleName,
+            StylesName,
+            ModDllName
+        };
         private const string TempSuffix = ".tmp";
         private const string BackupSuffix = ".bak";
         private static readonly Regex LibraryPathRegex = new Regex("\"path\"\\s+\"([^\"]+)\"", RegexOptions.Compiled);
@@ -85,6 +98,11 @@ namespace SkylinesMapPlanner.Installer
             status.DllPath = dllPath;
             status.GameDataDetected = Directory.Exists(userDataDir);
             status.ModInstalled = File.Exists(dllPath);
+            if (status.ModInstalled && target == GameTarget.Cs2)
+            {
+                status.MissingInterface = !File.Exists(Path.Combine(modDir, ModuleName))
+                    || !File.Exists(Path.Combine(modDir, StylesName));
+            }
             status.InstalledVersion = ReadInstalledVersion(dllPath);
 
             // 仅在检查真实本机环境时扫描 Steam 创意工坊，避免影响自定义隔离目录测试。
@@ -300,7 +318,7 @@ namespace SkylinesMapPlanner.Installer
 
             try
             {
-                byte[] payload = null;
+                Dictionary<string, byte[]> payload;
                 string versionText = Version;
                 string sourceLabel = "离线内置版";
 
@@ -316,21 +334,21 @@ namespace SkylinesMapPlanner.Installer
 
                 if (shouldDownloadOnline)
                 {
-                    payload = ReleaseUpdater.DownloadModDllFromZip(onlineZipUrl);
+                    payload = ReleaseUpdater.DownloadModFiles(onlineZipUrl, target);
                     versionText = latestRelease.VersionText;
                     sourceLabel = "线上最新版";
                 }
                 else
                 {
                     payload = ReadEmbeddedPayload(target);
+                    CheckPackage(target, payload);
                 }
 
-                Directory.CreateDirectory(status.ModDir);
-                WriteFileAtomically(status.DllPath, payload);
-
-                string readmePath = Path.Combine(status.ModDir, ModReadmeName);
-                byte[] readmeBytes = Encoding.UTF8.GetBytes(BuildReadme(target, versionText));
-                WriteFileAtomically(readmePath, readmeBytes);
+                if (!payload.ContainsKey(ModReadmeName))
+                {
+                    payload.Add(ModReadmeName, Encoding.UTF8.GetBytes(BuildReadme(target, versionText)));
+                }
+                InstallPackage(status.ModDir, payload);
 
                 string verifiedVersion = ReadInstalledVersion(status.DllPath);
                 if (string.IsNullOrEmpty(verifiedVersion))
@@ -439,49 +457,148 @@ namespace SkylinesMapPlanner.Installer
             return release.Cs2ZipUrl;
         }
 
-        /// <summary>从当前可执行文件内嵌资源读取对应代际的已编译 Mod DLL。</summary>
-        private static byte[] ReadEmbeddedPayload(GameTarget target)
+        /// <summary>内置和在线安装共用完整性检查。缺少 UI 的 CS2 包不能覆盖正在使用的版本。</summary>
+        /// <exception cref="InvalidDataException">缺少必须文件或其内容为空。</exception>
+        internal static void CheckPackage(GameTarget target, Dictionary<string, byte[]> files)
         {
-            string resourceName = Cs2ResourceName;
-            if (target == GameTarget.Cs1)
+            foreach (string name in RequiredFiles(target))
             {
-                resourceName = Cs1ResourceName;
-            }
-
-            Assembly assembly = Assembly.GetExecutingAssembly();
-            using (Stream stream = assembly.GetManifestResourceStream(resourceName))
-            {
-                if (stream == null)
+                if (!files.TryGetValue(name, out byte[] data) || data.Length == 0)
                 {
-                    throw new InvalidOperationException("安装包内缺少内嵌组件：" + resourceName);
-                }
-
-                using (var buffer = new MemoryStream())
-                {
-                    stream.CopyTo(buffer);
-                    return buffer.ToArray();
+                    throw new InvalidDataException("安装包缺少完整组件：" + name);
                 }
             }
         }
 
-        /// <summary>先写临时文件再替换目标文件，避免中途中断导致损坏的半截 DLL 留在游戏目录。</summary>
-        private static void WriteFileAtomically(string destinationPath, byte[] bytes)
+        /// <summary>CS1 沿用单 DLL，CS2 还需同名模块和样式。</summary>
+        private static string[] RequiredFiles(GameTarget target)
         {
-            string tempPath = destinationPath + TempSuffix;
-            string backupPath = destinationPath + BackupSuffix;
-
-            File.WriteAllBytes(tempPath, bytes);
-            if (File.Exists(destinationPath))
+            if (target == GameTarget.Cs1)
             {
-                File.Replace(tempPath, destinationPath, backupPath, true);
-                if (File.Exists(backupPath))
+                return Cs1Files;
+            }
+            return Cs2Files;
+        }
+
+        /// <summary>只读取目标代际的内置文件，不要求用户额外安装前置模块。</summary>
+        /// <exception cref="InvalidDataException">构建产物缺少内嵌资源。</exception>
+        private static Dictionary<string, byte[]> ReadEmbeddedPayload(GameTarget target)
+        {
+            string prefix = Cs2ResourcePrefix;
+            if (target == GameTarget.Cs1)
+            {
+                prefix = Cs1ResourcePrefix;
+            }
+            var payload = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            Assembly assembly = Assembly.GetExecutingAssembly();
+            foreach (string file in RequiredFiles(target))
+            {
+                using (var stream = assembly.GetManifestResourceStream(prefix + file))
+                using (var buffer = new MemoryStream())
                 {
-                    File.Delete(backupPath);
+                    if (stream == null)
+                    {
+                        throw new InvalidDataException("缺少内置组件：" + file);
+                    }
+                    stream.CopyTo(buffer);
+                    payload.Add(file, buffer.ToArray());
                 }
-                return;
+            }
+            return payload;
+        }
+
+        /// <summary>先写界面，最后提交 DLL。任一替换失败时逆序恢复旧文件，不删除用户自放的其他内容。</summary>
+        /// <exception cref="IOException">目标被锁定、包含目录链接或写入失败。</exception>
+        internal static void InstallPackage(string directory, Dictionary<string, byte[]> payload)
+        {
+            string suffix = "." + Guid.NewGuid().ToString("N");
+            var written = new List<string>();
+            EnsureDirectory(directory);
+            try
+            {
+                foreach (var file in payload)
+                {
+                    if (string.Equals(file.Key, ModDllName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                    WriteComponent(directory, file, suffix, written);
+                }
+                var dll = new KeyValuePair<string, byte[]>(ModDllName, payload[ModDllName]);
+                WriteComponent(directory, dll, suffix, written);
+            }
+            catch
+            {
+                written.Reverse();
+                foreach (string path in written)
+                {
+                    string backup = path + suffix + BackupSuffix;
+                    if (File.Exists(backup))
+                    {
+                        File.Replace(backup, path, null, true);
+                    }
+                    else
+                    {
+                        File.Delete(path);
+                    }
+                }
+                throw;
             }
 
-            File.Move(tempPath, destinationPath);
+            foreach (string path in written)
+            {
+                File.Delete(path + suffix + BackupSuffix);
+            }
+        }
+
+        /// <summary>所有临时文件都在目标文件同卷。更新中断时游戏不会识别半截 DLL 或模块。</summary>
+        /// <exception cref="IOException">文件不可替换或目标目录存在重解析点。</exception>
+        private static void WriteComponent(
+            string directory,
+            KeyValuePair<string, byte[]> file,
+            string suffix,
+            List<string> written)
+        {
+            string parent = directory;
+            string folder = Path.GetDirectoryName(file.Key);
+            if (!string.IsNullOrEmpty(folder))
+            {
+                foreach (string part in folder.Split(Path.DirectorySeparatorChar))
+                {
+                    parent = Path.Combine(parent, part);
+                    EnsureDirectory(parent);
+                }
+            }
+            string path = Path.Combine(directory, file.Key);
+            string temp = path + suffix + TempSuffix;
+            try
+            {
+                File.WriteAllBytes(temp, file.Value);
+                if (File.Exists(path))
+                {
+                    File.Replace(temp, path, path + suffix + BackupSuffix, true);
+                }
+                else
+                {
+                    File.Move(temp, path);
+                }
+                written.Add(path);
+            }
+            finally
+            {
+                File.Delete(temp);
+            }
+        }
+
+        /// <summary>逐层检查目录，防止已有链接将文件释放到 Mod 目录以外。</summary>
+        /// <exception cref="IOException">目标目录是链接或创建失败。</exception>
+        private static void EnsureDirectory(string path)
+        {
+            var info = Directory.CreateDirectory(path);
+            if ((info.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException("不能向链接目录安装：" + path);
+            }
         }
 
         /// <summary>生成随 Mod 一同释放的中文使用提示文本。</summary>
@@ -503,7 +620,7 @@ namespace SkylinesMapPlanner.Installer
             }
 
             sb.AppendLine("【CS2 启用方式】");
-            sb.AppendLine("1. 启动《都市：天际线 II》，进入游戏后按 Esc 打开「选项 -> 天际线规划器」。");
+            sb.AppendLine("1. 启动《都市：天际线 II》，进城点击左上角罗盘打开浮窗。按 Esc 在「选项 -> 天际线规划器」配置工作目录和快捷键。");
             sb.AppendLine("2. 点击「导出地图并复制 AI 提示词」或直接按当前地图搜索官网公开规划。");
             sb.AppendLine("3. 常用快捷键：Ctrl+Shift+M 显隐叠图，Ctrl+Shift+L 切换全层/地下/地面/高架，Ctrl+Shift+1~5 切换图层。");
             return sb.ToString();

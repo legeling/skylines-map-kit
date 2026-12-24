@@ -99,8 +99,21 @@ function Install-SingleMod {
     Write-Host "Downloading Skylines Map Planner Mod ($Label) from $Url ..."
     Invoke-WebRequest -Uri $Url -OutFile $ZipPath
 
+    $Unpacked = Join-Path $TempDir 'package'
+    Expand-Archive -LiteralPath $ZipPath -DestinationPath $Unpacked -Force
+    $Package = Join-Path $Unpacked $ModFolder
+    $Extensions = @('dll')
+    if ($Game -eq 'cs2') {
+      $Extensions = @('mjs', 'css', 'dll')
+    }
+    foreach ($Extension in $Extensions) {
+      $File = Join-Path $Package "$ModFolder.$Extension"
+      if (-not (Test-Path -LiteralPath $File -PathType Leaf) -or (Get-Item -LiteralPath $File).Length -eq 0) {
+        throw "Incomplete Mod package: $File"
+      }
+    }
     New-Item -ItemType Directory -Force -Path $ModsRoot | Out-Null
-    Expand-Archive -Path $ZipPath -DestinationPath $ModsRoot -Force
+    Copy-Item -LiteralPath $Package -Destination $ModsRoot -Recurse -Force
 
     Write-Host "[OK] Installed Skylines Map Planner Mod ($Label) -> $TargetDir" -ForegroundColor Green
   } finally {
@@ -120,7 +133,7 @@ if (-not $IsUninstall) {
     Write-Host "  - CS1: Launch game -> Content Manager -> Mods -> enable '天际线规划器 (Skylines Map Planner)', then click '规划图' at bottom-right."
   }
   if ($Targets -contains "cs2") {
-    Write-Host "  - CS2: Launch game -> Esc -> Options -> '天际线规划器' (Skylines Map Planner)."
+    Write-Host "  - CS2: Load a city and click the top-left compass. Use Esc -> Options -> Skylines Map Planner for workspace and hotkeys."
   }
   Write-Host "  - Website: https://skylines.lingxiaotian.com"
 }

@@ -11,7 +11,7 @@ namespace SkylinesMapPlanner.Core
         public const string ChineseName = "天际线规划器";
         public const string EnglishName = "Skylines Map Planner";
         public const string ModAssemblyName = "SkylinesMapPlanner";
-        private const string FallbackVersion = "1.0.1";
+        private const string FallbackVersion = "1.0.2";
         private readonly string chinese;
         private readonly string english;
 

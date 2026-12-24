@@ -38,6 +38,9 @@ namespace SkylinesMapPlanner.Installer
         internal const string LatestReleaseApiUrl = "https://api.github.com/repos/legeling/skylines-map-kit/releases/latest";
         internal const string ReleasesPageUrl = "https://github.com/legeling/skylines-map-kit/releases";
 
+        private const string PackagePrefix = ModInstallerCore.ModFolderName + "/";
+        private const string DotPrefix = "./";
+        private static readonly char[] InvalidNameChars = Path.GetInvalidFileNameChars();
         private const string Cs1AssetName = "SkylinesMapPlanner-CS1-Mod.zip";
         private const string Cs2AssetName = "SkylinesMapPlanner-CS2-Mod.zip";
         private const string InstallerAssetName = "SkylinesMapPlanner-Mod-Installer.exe";
@@ -87,8 +90,9 @@ namespace SkylinesMapPlanner.Installer
             }
         }
 
-        /// <summary>下载线上最新 Mod ZIP 并从压缩包中安全提取出目标 SkylinesMapPlanner.dll 字节。</summary>
-        internal static byte[] DownloadModDllFromZip(string zipUrl)
+        /// <summary>下载 Mod 包后先完整校验文件集，避免只更新 DLL 而留下旧的界面。</summary>
+        /// <exception cref="InvalidDataException">下载包超限、缺少必需文件或包含非法路径。</exception>
+        internal static Dictionary<string, byte[]> DownloadModFiles(string zipUrl, GameTarget target)
         {
             if (string.IsNullOrEmpty(zipUrl))
             {
@@ -111,7 +115,7 @@ namespace SkylinesMapPlanner.Installer
                         throw new InvalidDataException("下载的 Mod 压缩包大小异常。");
                     }
 
-                    return ExtractDllFromZipBytes(zipBytes);
+                    return ExtractModFiles(zipBytes, target);
                 }
             }
         }
@@ -283,40 +287,80 @@ namespace SkylinesMapPlanner.Installer
             return null;
         }
 
-        /// <summary>从 Mod 压缩包字节流中定位并读出 SkylinesMapPlanner.dll。</summary>
-        private static byte[] ExtractDllFromZipBytes(byte[] zipBytes)
+        /// <summary>只接收发布目录内的文件，也支持三件文件直接位于压缩包根目录的版本。</summary>
+        /// <exception cref="InvalidDataException">文件名越界、条目重复、大小异常或 UI 不完整。</exception>
+        internal static Dictionary<string, byte[]> ExtractModFiles(byte[] zipBytes, GameTarget target)
         {
-            using (var ms = new MemoryStream(zipBytes))
+            var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            long remaining = MaxAssetBytes;
+            using (var input = new MemoryStream(zipBytes))
+            using (var archive = new ZipArchive(input, ZipArchiveMode.Read))
             {
-                using (var archive = new ZipArchive(ms, ZipArchiveMode.Read))
+                string prefix = PackagePrefix;
+                if (archive.GetEntry(ModInstallerCore.ModDllName) != null)
                 {
-                    for (int i = 0; i < archive.Entries.Count; i++)
-                    {
-                        ZipArchiveEntry entry = archive.Entries[i];
-                        string fileName = Path.GetFileName(entry.FullName);
-                        if (!string.Equals(fileName, ModInstallerCore.ModDllName, StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
+                    prefix = "";
+                }
 
-                        using (Stream entryStream = entry.Open())
-                        {
-                            using (var output = new MemoryStream())
-                            {
-                                entryStream.CopyTo(output);
-                                byte[] dllBytes = output.ToArray();
-                                if (dllBytes.Length == 0)
-                                {
-                                    throw new InvalidDataException("压缩包内的 Mod DLL 为空。");
-                                }
-                                return dllBytes;
-                            }
-                        }
+                foreach (var entry in archive.Entries)
+                {
+                    string name = PackagePath(entry.FullName, prefix);
+                    if (name.Length == 0 || (target == GameTarget.Cs1 && name != ModInstallerCore.ModDllName))
+                    {
+                        continue;
                     }
+                    if (files.ContainsKey(name) || entry.Length > remaining)
+                    {
+                        throw new InvalidDataException("压缩包条目重复或解压后超限：" + name);
+                    }
+                    remaining -= entry.Length;
+                    files.Add(name, ReadEntry(entry));
                 }
             }
 
-            throw new InvalidDataException("压缩包内未找到 " + ModInstallerCore.ModDllName + "。");
+            ModInstallerCore.CheckPackage(target, files);
+            return files;
+        }
+
+        /// <summary>在内存中按路径段验证，禁止相对跳转、盘符、NTFS 数据流及尾部别名。</summary>
+        /// <exception cref="InvalidDataException">条目不是发布目录下的安全相对路径。</exception>
+        private static string PackagePath(string path, string prefix)
+        {
+            string name = path.Replace('\\', '/');
+            if (name.StartsWith(DotPrefix, StringComparison.Ordinal))
+            {
+                name = name.Substring(DotPrefix.Length);
+            }
+            if (name.EndsWith("/", StringComparison.Ordinal) || !name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return "";
+            }
+
+            string relative = name.Substring(prefix.Length);
+            foreach (string part in relative.Split('/'))
+            {
+                if (part.Length == 0 || part.TrimEnd(' ', '.') != part || part.IndexOfAny(InvalidNameChars) >= 0)
+                {
+                    throw new InvalidDataException("无效的 Mod 包路径：" + name);
+                }
+            }
+            return relative.Replace('/', Path.DirectorySeparatorChar);
+        }
+
+        /// <summary>只读取已核算的长度，防止压缩目录中伪造的条目长度绕过解压上限。</summary>
+        /// <exception cref="InvalidDataException">实际解压长度和目录记录不符。</exception>
+        private static byte[] ReadEntry(ZipArchiveEntry entry)
+        {
+            using (var input = entry.Open())
+            using (var reader = new BinaryReader(input))
+            {
+                byte[] bytes = reader.ReadBytes((int)entry.Length);
+                if (bytes.Length != entry.Length || input.ReadByte() >= 0)
+                {
+                    throw new InvalidDataException("压缩包长度不符：" + entry.FullName);
+                }
+                return bytes;
+            }
         }
 
         private static HttpClient CreateClient(int timeoutSeconds)

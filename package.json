@@ -1,6 +1,6 @@
 {
   "name": "skylines-map-kit",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": false,
   "type": "module",
   "description": "Skylines Map Planner open-source toolkit: true 1:1 planning engine, standalone CLI, AI Agent Skills, and native CS1/CS2 game Mods (https://skylines.lingxiaotian.com).",

@@ -1,0 +1,186 @@
+/* Gameface 的 rem 跟随游戏 UI 缩放。所有颜色仅在规划器组件内生效。 */
+.smp-launch, .smp-panel {
+  --smp-glass: rgba(21, 33, 46, 0.96);
+  --smp-edge: rgba(177, 223, 244, 0.18);
+  --smp-button: rgba(155, 195, 223, 0.13);
+  --smp-hover: rgba(100, 208, 239, 0.27);
+  --smp-on: rgba(23, 141, 141, 0.54);
+  --smp-text: #eef7ff;
+  --smp-muted: #c1d3df;
+  --smp-accent: #78eee0;
+  --smp-action: #176e8b;
+  --smp-warning: #ffcf85;
+  --smp-shadow: rgba(0, 0, 0, 0.38);
+  pointer-events: auto;
+  color: var(--smp-text);
+  background-color: var(--smp-glass);
+  border: 1rem solid var(--smp-edge);
+  box-shadow: 0 4rem 14rem var(--smp-shadow);
+}
+
+.smp-launch {
+  width: 42rem;
+  height: 42rem;
+  margin-left: 5rem;
+  border-radius: 21rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.smp-compass {
+  width: 24rem;
+  height: 24rem;
+  border: 2rem solid var(--smp-text);
+  border-radius: 12rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.smp-needle {
+  width: 9rem;
+  height: 17rem;
+  border: 2rem solid var(--smp-text);
+  border-top-width: 8rem;
+  transform: rotate(37deg);
+}
+
+.smp-panel {
+  position: absolute;
+  top: 78rem;
+  left: 18rem;
+  width: 464rem;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12rem;
+  backdrop-filter: blur(14rem);
+  font-size: 15rem;
+  line-height: 1.3;
+}
+
+.smp-panel button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32rem;
+  padding: 4rem 8rem;
+  border: 1rem solid var(--smp-edge);
+  border-radius: 6rem;
+  color: var(--smp-text);
+  background-color: var(--smp-button);
+  font-size: 14rem;
+  white-space: nowrap;
+  flex-grow: 1;
+}
+
+.smp-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  margin: 0 12rem 6rem 12rem;
+}
+
+.smp-row button + button { margin-left: 5rem; }
+.smp-equal button { flex-basis: 0; padding-left: 3rem; padding-right: 3rem; }
+.smp-sources button { padding-left: 5rem; padding-right: 5rem; }
+.smp-title {
+  margin: 0;
+  padding: 10rem 12rem;
+  border-bottom: 1rem solid var(--smp-edge);
+}
+
+.smp-name { font-size: 17rem; font-weight: bold; flex-grow: 1; }
+.smp-title button, .smp-opacity button { flex-grow: 0; }
+.smp-title .smp-close { font-size: 21rem; width: 32rem; height: 32rem; }
+.smp-heading { margin: 8rem 12rem 6rem 12rem; font-weight: bold; color: var(--smp-muted); }
+.smp-body { height: 536rem; max-height: 61vh; }
+.smp-panel .smp-export { background-color: var(--smp-action); font-weight: bold; }
+.smp-list {
+  height: 105rem;
+  margin: 0 12rem 4rem 12rem;
+  background-color: var(--smp-shadow);
+  border-radius: 6rem;
+}
+
+.smp-list button {
+  width: 100%;
+  margin-bottom: 2rem;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+}
+
+.smp-empty, .smp-legend {
+  padding: 9rem 10rem;
+  font-size: 14rem;
+  color: var(--smp-muted);
+}
+
+.smp-legend { background-color: var(--smp-button); }
+.smp-legend > div { margin-bottom: 4rem; }
+.smp-layers {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin: 0 9rem;
+}
+
+.smp-layers button {
+  width: 48%;
+  margin: 0 3rem 5rem 3rem;
+  justify-content: flex-start;
+}
+
+.smp-dot {
+  height: 9rem;
+  width: 9rem;
+  border: 1rem solid var(--smp-muted);
+  border-radius: 5rem;
+  margin-right: 8rem;
+}
+
+.smp-on .smp-dot { background-color: var(--smp-accent); }
+.smp-launch.smp-on, .smp-panel button.smp-on {
+  border-color: var(--smp-accent);
+  background-color: var(--smp-on);
+}
+
+.smp-launch:hover, .smp-panel button:hover { background-color: var(--smp-hover); }
+.smp-panel button:disabled { opacity: 0.55; }
+.smp-opacity { margin-top: 2rem; }
+.smp-opacity button { width: 32rem; margin-left: 8rem; font-size: 18rem; }
+.smp-value { width: 45rem; text-align: right; }
+.smp-track {
+  flex-grow: 1;
+  height: 24rem;
+  margin: 0 12rem;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background-color: var(--smp-button);
+  border-radius: 6rem;
+}
+
+.smp-fill { height: 4rem; background-color: var(--smp-accent); position: relative; }
+.smp-knob {
+  position: absolute;
+  top: -5rem;
+  right: -7rem;
+  height: 14rem;
+  width: 14rem;
+  border-radius: 7rem;
+  background-color: var(--smp-text);
+}
+
+.smp-footer {
+  height: 72rem;
+  padding: 8rem 12rem;
+  border-top: 1rem solid var(--smp-edge);
+  color: var(--smp-accent);
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-size: 14rem;
+}
+
+.smp-warning { color: var(--smp-warning); }

@@ -44,12 +44,20 @@
       <Private>false</Private>
     </Reference>
   </ItemGroup>
+  <!-- 游戏按模块文件名解析 coui 地址。构建、目录安装和发布始终让三件文件同级。 -->
+  <ItemGroup>
+    <PlannerUI Include="UI\$(AssemblyName).mjs;UI\$(AssemblyName).css" />
+    <None Update="@(PlannerUI)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" TargetPath="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="CheckPlannerUI" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('%(PlannerUI.Identity)')" Text="Missing %(PlannerUI.Identity). Build the planner UI with pnpm first." />
+  </Target>
   <Target Name="CheckCs2Game" BeforeTargets="ResolveAssemblyReferences" Condition="'$(HasOfficialToolchain)' != 'true'">
     <Error Condition="'$(CS2_DIR)' == '' or !Exists('$(CS2Managed)\Game.dll')"
            Text="Set CSII_TOOLPATH or CS2_DIR to your Cities Skylines II installation directory." />
   </Target>
   <Target Name="InstallCs2CompanionLocal" AfterTargets="Build" Condition="'$(HasOfficialToolchain)' != 'true' and Exists('$(CS2InstallDir)')">
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(CS2InstallDir)" SkipUnchangedFiles="true" />
-    <Message Importance="high" Text="Installed $(TargetFileName) in $(CS2InstallDir)" />
+    <Copy SourceFiles="$(TargetPath);@(PlannerUI)" DestinationFolder="$(CS2InstallDir)" SkipUnchangedFiles="true" />
+    <Message Importance="high" Text="Installed $(TargetFileName) and UI in $(CS2InstallDir)" />
   </Target>
 </Project>

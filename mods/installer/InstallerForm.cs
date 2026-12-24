@@ -366,6 +366,13 @@ namespace SkylinesMapPlanner.Installer
                 return;
             }
 
+            if (status.MissingInterface)
+            {
+                statusLabel.Text = "已检测到 DLL，缺少游戏内界面，请重新安装或更新。";
+                statusLabel.ForeColor = Color.DarkOrange;
+                return;
+            }
+
             if (status.ModInstalled)
             {
                 string installedVer = status.InstalledVersion;
@@ -497,7 +504,7 @@ namespace SkylinesMapPlanner.Installer
             {
                 summary.AppendLine();
                 summary.AppendLine("CS1 请在「内容管理器 -> 模组」勾选启用「天际线规划器」，进图点右下角「规划图」；");
-                summary.AppendLine("CS2 启动后按 Esc 打开「选项 -> 天际线规划器」即可使用。");
+                summary.AppendLine("CS2 进城后点击左上角罗盘打开规划器，按 Esc 在选项中配置工作目录与快捷键。");
                 MessageBox.Show(this, summary.ToString(), "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }

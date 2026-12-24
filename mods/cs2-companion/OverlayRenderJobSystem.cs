@@ -3,6 +3,7 @@ using Colossal.Mathematics;
 using Colossal.Serialization.Entities;
 using Game;
 using Game.Rendering;
+using Game.SceneFlow;
 using Game.Simulation;
 using SkylinesMapPlanner.Core;
 using Unity.Mathematics;
@@ -33,7 +34,18 @@ namespace SkylinesMapPlanner.CS2
         /// <summary>即使图层隐藏，也要响应导出和下一次快捷键。</summary>
         protected override void OnUpdate()
         {
-            Mod.Settings?.Tick(World);
+            var settings = Mod.Settings;
+            if (settings == null)
+            {
+                return;
+            }
+            // 存档已打开时启用 Mod 不会补发加载回调，只在游戏结束加载后补建一次会话。
+            var manager = GameManager.instance;
+            if (!settings.InCity && !manager.isGameLoading && (manager.gameMode & GameMode.Game) != 0)
+            {
+                settings.OpenSession(Cs2MapExporter.CurrentName(World));
+            }
+            settings.Tick(World);
         }
 
         /// <summary>世界销毁时释放主循环持有的会话。</summary>
