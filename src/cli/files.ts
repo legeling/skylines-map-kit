@@ -3,7 +3,6 @@ import { basename, dirname, extname, isAbsolute, relative, resolve, sep } from '
 import { decodeHeight } from '../core/terrain/height-png';
 import { shade } from '../core/terrain/shading';
 import { localRange } from '../core/terrain/grid';
-import { createCanvas, loadImage, ImageData } from '@napi-rs/canvas';
 import { z } from 'zod';
 import { createDefaultLayers } from '../core/presets';
 import { requireInk } from '../core/renderer';
@@ -76,6 +75,7 @@ async function background(
   size: number,
   image?: Buffer,
 ): Promise<CanvasImageSource | null> {
+  const { createCanvas, loadImage, ImageData } = await import('@napi-rs/canvas');
   if (image) {
     return (await loadImage(image)) as unknown as CanvasImageSource;
   }
@@ -164,6 +164,7 @@ export class Files {
     return this.read(path, ['.png', '.jpg', '.jpeg', '.webp']);
   }
   async preview(path: string): Promise<{ width: number; height: number; data: string }> {
+    const { createCanvas, loadImage } = await import('@napi-rs/canvas');
     const img = await loadImage(await this.image(path));
     const ratio = Math.min(1, 1280 / Math.max(img.width, img.height));
     const canvas = createCanvas(
@@ -191,6 +192,7 @@ export class Files {
     image?: string;
     geo?: string;
   }): Promise<{ path: string; bytes: number; size: number }> {
+    const { createCanvas } = await import('@napi-rs/canvas');
     const { file, out, size, mode, layers: ids, image, geo, sheet } = options;
     const showcase = mode === 'showcase';
     const calibration = mode === 'calibration';

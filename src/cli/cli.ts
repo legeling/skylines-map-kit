@@ -1,14 +1,12 @@
 import { posterSheetSchema } from '../core/poster-renderer';
 import { catalog, mapOptions, mapAction } from './maps';
 import { readKit, kitLimit } from '../core/terrain/package';
-import { template, nodeIO, pack, extract, packOptions, unpackOptions } from './exchange';
 import { bundleJsonSchema } from '../core/protocol/schema';
 import { cartoPrompt } from '../core/geojson-parser';
 import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { Files, mode, patch, revise, selection, size } from './files';
 import { defaultPort, bridge, push } from './bridge';
-import { promptSpec, saveDistricts, saveStreets } from './plan-ops';
 import { planSchema } from '../core/schema';
 import { SAMPLE_PRESETS } from '../core/presets';
 import { buildPlanningPrompt, PLANNER_SYSTEM_PROMPT } from '../core/prompt-builder';
@@ -23,8 +21,7 @@ import {
 } from '../core/planning';
 import type { Point2D } from '../types/planner';
 import { discoverMaps } from './discover';
-import { saveNativeRoads, sendPlanToGame } from './game-io';
-import { planningProject, renderReview, reviewSchema } from './review';
+import { login, logout, publish, whoami } from './publish';
 
 const coordinateCount = Object.freeze({
   point: 2,
@@ -32,6 +29,12 @@ const coordinateCount = Object.freeze({
 });
 
 const help = `smp <command> [file] [options]
+login [--origin URL] [--code CODE] [--no-browser]       浏览器一键登录或使用授权码
+whoami [--origin URL] [--json]                        在线核实官网身份
+publish <file.json> [--title TEXT] [--summary TEXT] [--style TEXT] [--map-name TEXT]
+  [--cover FILE] [--draft [--plan-id ID]] [--origin URL] [--json]
+  默认公开发布到方案广场，--draft 保存为个人私有方案。可用 SMP_ORIGIN 指定官网。
+logout [--origin URL]                                 吊销令牌并清除本地登录
 catalog | template --preset ID [--empty] --out project.json
 discover [--dir DIR]
 analyze-map <file> [--region x1,y1,x2,y2] [--out report.json]
@@ -127,6 +130,16 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: {
       help: { type: 'boolean', short: 'h' },
+      origin: str,
+      code: str,
+      'no-browser': { type: 'boolean' },
+      json: { type: 'boolean' },
+      title: str,
+      summary: str,
+      'map-name': str,
+      cover: str,
+      draft: { type: 'boolean' },
+      'plan-id': str,
       out: str,
       preset: str,
       empty: { type: 'boolean' },
@@ -175,7 +188,34 @@ async function main(): Promise<void> {
     console.log(help);
     return;
   }
-  if (extra.length) throw new Error(help);
+  if (extra.length || (file && ['login', 'whoami', 'logout'].includes(command))) {
+    throw new Error(help);
+  }
+  if (command === 'login') {
+    return login(v.origin, v.code, v['no-browser']);
+  }
+  if (command === 'whoami') {
+    return whoami(v.origin, v.json);
+  }
+  if (command === 'logout') {
+    return logout(v.origin);
+  }
+  if (command === 'publish') {
+    if (!file || (v['plan-id'] !== undefined && !v.draft)) {
+      throw new Error('用法：smp publish <file.json> [--draft [--plan-id ID]]');
+    }
+    return publish(new Files(), file, {
+      origin: v.origin,
+      title: v.title,
+      summary: v.summary,
+      style: v.style,
+      mapName: v['map-name'],
+      cover: v.cover,
+      draft: v.draft,
+      planId: v['plan-id'],
+      json: v.json,
+    });
+  }
   const port = Number(v.port ?? defaultPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('端口无效');
   if (command === 'bridge') {
@@ -187,6 +227,11 @@ async function main(): Promise<void> {
     server.listen(port, '127.0.0.1', () => console.log('SSE http://127.0.0.1:' + port + '/events'));
     return;
   }
+  // 官网命令在此之前分发，缺少原生绘图库时仍可登录和发布。
+  const { template, nodeIO, pack, extract, packOptions, unpackOptions } = await import('./exchange');
+  const { promptSpec, saveDistricts, saveStreets } = await import('./plan-ops');
+  const { saveNativeRoads, sendPlanToGame } = await import('./game-io');
+  const { planningProject, renderReview, reviewSchema } = await import('./review');
   const files = new Files();
   const output = async (data: unknown): Promise<void> => {
     console.log(v.out ? await files.save(v.out, data) : JSON.stringify(data));
