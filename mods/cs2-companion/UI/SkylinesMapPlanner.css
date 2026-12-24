@@ -14,8 +14,19 @@
   pointer-events: auto;
   color: var(--smp-text);
   background-color: var(--smp-glass);
-  border: 1rem solid var(--smp-edge);
-  box-shadow: 0 4rem 14rem var(--smp-shadow);
+  border-top-width: 1rem;
+  border-right-width: 1rem;
+  border-bottom-width: 1rem;
+  border-left-width: 1rem;
+  border-top-style: solid;
+  border-right-style: solid;
+  border-bottom-style: solid;
+  border-left-style: solid;
+  border-top-color: rgba(177, 223, 244, 0.18);
+  border-right-color: rgba(177, 223, 244, 0.18);
+  border-bottom-color: rgba(177, 223, 244, 0.18);
+  border-left-color: rgba(177, 223, 244, 0.18);
+  box-shadow: 0 4rem 14rem rgba(0, 0, 0, 0.38);
 }
 
 .smp-launch {
@@ -31,7 +42,7 @@
 .smp-compass {
   width: 24rem;
   height: 24rem;
-  border: 2rem solid var(--smp-text);
+  border: 2rem solid #eef7ff;
   border-radius: 12rem;
   display: flex;
   align-items: center;
@@ -41,7 +52,7 @@
 .smp-needle {
   width: 9rem;
   height: 17rem;
-  border: 2rem solid var(--smp-text);
+  border: 2rem solid #eef7ff;
   border-top-width: 8rem;
   transform: rotate(37deg);
 }
@@ -65,7 +76,7 @@
   justify-content: center;
   min-height: 32rem;
   padding: 4rem 8rem;
-  border: 1rem solid var(--smp-edge);
+  border: 1rem solid rgba(177, 223, 244, 0.18);
   border-radius: 6rem;
   color: var(--smp-text);
   background-color: var(--smp-button);
@@ -87,7 +98,7 @@
 .smp-title {
   margin: 0;
   padding: 10rem 12rem;
-  border-bottom: 1rem solid var(--smp-edge);
+  border-bottom: 1rem solid rgba(177, 223, 244, 0.18);
 }
 
 .smp-name { font-size: 17rem; font-weight: bold; flex-grow: 1; }
@@ -135,19 +146,21 @@
 .smp-dot {
   height: 9rem;
   width: 9rem;
-  border: 1rem solid var(--smp-muted);
+  border: 1rem solid #c1d3df;
   border-radius: 5rem;
   margin-right: 8rem;
 }
 
 .smp-on .smp-dot { background-color: var(--smp-accent); }
 .smp-launch.smp-on, .smp-panel button.smp-on {
-  border-color: var(--smp-accent);
+  border-top-color: #78eee0;
+  border-right-color: #78eee0;
+  border-bottom-color: #78eee0;
+  border-left-color: #78eee0;
   background-color: var(--smp-on);
 }
 
 .smp-launch:hover, .smp-panel button:hover { background-color: var(--smp-hover); }
-.smp-panel button:disabled { opacity: 0.55; }
 .smp-opacity { margin-top: 2rem; }
 .smp-opacity button { width: 32rem; margin-left: 8rem; font-size: 18rem; }
 .smp-value { width: 45rem; text-align: right; }
@@ -176,10 +189,9 @@
 .smp-footer {
   height: 72rem;
   padding: 8rem 12rem;
-  border-top: 1rem solid var(--smp-edge);
+  border-top: 1rem solid rgba(177, 223, 244, 0.18);
   color: var(--smp-accent);
   white-space: pre-wrap;
-  word-break: break-all;
   font-size: 14rem;
 }
 

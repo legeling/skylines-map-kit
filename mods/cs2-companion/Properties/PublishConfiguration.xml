@@ -3,8 +3,8 @@
   <DisplayName Value="天际线规划器 (Skylines Map Planner)" />
   <ShortDescription Value="1:1 真实尺度城市蓝图贴地施工，支持导出地图与原版路网、复制 AI 规划提示词、高架/地面/地下分层显示与官网方案广场。" />
   <LongDescription>
-【v1.0.2】载入城市后，点左上角常驻罗盘按钮打开浮窗，可直接导出地图、选择规划与切换图层。按 Esc → 选项 → 天际线规划器 v1.0.2 配置工作目录和快捷键。修复旧版在注册语言时中断加载的问题。请只启用一份本地版或订阅版。
-In a city, click the compass at the top left to export a map, select a plan or switch layers. Use Esc → Options → Skylines Map Planner v1.0.2 for the workspace and hotkeys. This release fixes a startup failure during localization.
+【v1.0.3】载入城市后，点左上角常驻罗盘按钮打开浮窗，可直接导出地图、选择规划与切换图层。按 Esc → 选项 → 天际线规划器 v1.0.3 配置工作目录和快捷键。修复进城时 UI 绑定结构变化导致的闪退，并清理 Cohtml 样式警告。请只启用一份本地版或订阅版。
+In a city, click the compass at the top left to export a map, select a plan or switch layers. Use Esc → Options → Skylines Map Planner v1.0.3 for the workspace and hotkeys. Fixes a native UI binding crash when entering a city.
 
 天际线规划器（Skylines Map Planner）官方游戏内 Mod，按《都市：天际线 II》1:1 真实路幅（16/24/32/36 m）与地格尺度（1u = 8 m），直接在游戏地形上贴地绘制城市总体规划蓝图。本 Mod 不修改存档数据，随时可以隐藏、关闭或卸载。
 
@@ -34,8 +34,8 @@ Source &amp; Docs: https://github.com/legeling/skylines-map-kit
   <Screenshot Value="Properties/Screenshots/01-Masterplan.png" />
   <Screenshot Value="Properties/Screenshots/02-Harbor.png" />
   <Tag Value="Code Mod" />
-  <ModVersion Value="1.0.2" />
+  <ModVersion Value="1.0.3" />
   <GameVersion Value="1.*" />
-  <ChangeLog>v1.0.2 修复语言注册空引用导致的加载失败，新增左上角常驻罗盘、双语浮窗、图例和图层控制。Esc 选项保留工作目录与改键。Fixed startup localization and added the in-game planner panel.</ChangeLog>
+  <ChangeLog>v1.0.3 修复进城时 Cohtml UI 绑定字段数变化导致的原生闪退（固定 PanelState 完整字段契约并添加命名空间隔离），同时修复 CSS 边框语法兼容警告。Fixed native Cohtml TypeEnd crash when entering a city and cleaned up CSS warnings.</ChangeLog>
   <ExternalLink Type="github" Url="https://github.com/legeling/skylines-map-kit" />
 </Publish>

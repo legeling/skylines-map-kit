@@ -82,6 +82,8 @@ namespace SkylinesMapPlanner.CS2
         /// <summary>原生序列化直接读取同一份会话，不把测绘数据或几何数组传给浏览器。</summary>
         private sealed class PanelState : IJsonWritable
         {
+            private const string TypeName = "SkylinesMapPlanner.PanelState";
+            private const string EntryTypeName = "SkylinesMapPlanner.Entry";
             private const string Ready = "Ready";
             private const string Chinese = "Chinese";
             private const string Title = "Title";
@@ -89,9 +91,9 @@ namespace SkylinesMapPlanner.CS2
             private const string Local = "Local";
             private const string Online = "Online";
             private const string Warning = "Warning";
-            private const string Entry = "Entry";
             private const string Id = "Id";
             private const string Label = "Label";
+            private const string DefaultLevel = "All";
             private static readonly PlannerText DuplicateWarning = new PlannerText(
                 "检测到重复安装。请只保留本地版或 Paradox Mods 订阅版中的一份。",
                 "Duplicate install detected. Keep either the local copy or the Paradox Mods subscription.");
@@ -103,76 +105,118 @@ namespace SkylinesMapPlanner.CS2
                 this.settings = settings;
             }
 
-            /// <summary>字段名与设置属性共用，切换语言不改文件标识和在线编号。</summary>
+            /// <summary>
+            /// Cohtml 原生 TypeBegin 会按首次写入缓存固定字段结构。
+            /// 无论是否已进城市，都必须以完全相同的字段数量与顺序写入，防止进城后 TypeEnd 原生崩溃。
+            /// </summary>
             /// <exception cref="InvalidOperationException">游戏写入器没有活动的绑定上下文。</exception>
             public void Write(IJsonWriter writer)
             {
                 var session = settings?.Session;
                 bool ready = session != null && settings.InCity;
                 bool chinese = session?.UseChinese ?? CompanionSettings.IsChineseLocale();
-                writer.TypeBegin(nameof(PanelState));
-                Flag(writer, Ready, ready);
-                Flag(writer, Chinese, chinese);
                 string brand = PlannerText.EnglishName;
                 if (chinese)
                 {
                     brand = PlannerText.ChineseName;
                 }
-                Text(writer, Title, brand + " v" + PlannerText.ModVersion());
+
+                bool exportPending = false;
+                bool showOverlay = false;
+                bool zones = true;
+                bool arterials = true;
+                bool highways = true;
+                bool transit = true;
+                bool notes = true;
+                bool showCalibration = false;
+                bool showAllMaps = false;
+                bool onlineBusy = false;
+                string level = DefaultLevel;
+                int opacity = (int)Math.Round(LayerVisibility.DefaultOpacity * CompanionSettings.Percent);
+                string status = "";
+                string emptyMessage = "";
+                string selected = "";
+                string warning = "";
+                PlanEntry[] localEntries = new PlanEntry[0];
+                OnlinePlanSummary[] onlineEntries = new OnlinePlanSummary[0];
+
                 if (ready)
                 {
-                    WriteSession(writer, session);
+                    exportPending = settings.ExportPending;
+                    showOverlay = settings.ShowOverlay;
+                    zones = settings.Zones;
+                    arterials = settings.Arterials;
+                    highways = settings.Highways;
+                    transit = settings.Transit;
+                    notes = settings.Notes;
+                    showCalibration = settings.ShowCalibration;
+                    showAllMaps = session.ShowAllMaps;
+                    onlineBusy = session.OnlineBusy;
+                    level = session.Layers.Elevation.ToString();
+                    opacity = (int)Math.Round(settings.Opacity * CompanionSettings.Percent);
+                    status = session.Status ?? "";
+                    emptyMessage = session.EmptyMessage ?? "";
+                    selected = session.Selected ?? "";
+                    if (Mod.DuplicateDetected)
+                    {
+                        warning = DuplicateWarning.Get(session.UseChinese);
+                    }
+                    if (session.VisibleEntries != null)
+                    {
+                        localEntries = session.VisibleEntries;
+                    }
+                    if (session.OnlinePlans != null)
+                    {
+                        onlineEntries = session.OnlinePlans;
+                    }
                 }
-                writer.TypeEnd();
-            }
 
-            /// <summary>只发送可见列表；选择键为相对路径，工作目录由后端决定。</summary>
-            private void WriteSession(IJsonWriter writer, PlanSession session)
-            {
-                Flag(writer, nameof(settings.ExportPending), settings.ExportPending);
-                Flag(writer, nameof(settings.ShowOverlay), settings.ShowOverlay);
-                Flag(writer, nameof(settings.Zones), settings.Zones);
-                Flag(writer, nameof(settings.Arterials), settings.Arterials);
-                Flag(writer, nameof(settings.Highways), settings.Highways);
-                Flag(writer, nameof(settings.Transit), settings.Transit);
-                Flag(writer, nameof(settings.Notes), settings.Notes);
-                Flag(writer, nameof(settings.ShowCalibration), settings.ShowCalibration);
-                Flag(writer, nameof(session.ShowAllMaps), session.ShowAllMaps);
-                Flag(writer, nameof(session.OnlineBusy), session.OnlineBusy);
-                Text(writer, Level, session.Layers.Elevation.ToString());
-                writer.PropertyName(nameof(settings.Opacity));
-                writer.Write((int)Math.Round(settings.Opacity * CompanionSettings.Percent));
-                Text(writer, nameof(session.Status), session.Status);
-                Text(writer, nameof(session.EmptyMessage), session.EmptyMessage);
-                Text(writer, nameof(session.Selected), session.Selected);
-                string warning = "";
-                if (Mod.DuplicateDetected)
-                {
-                    warning = DuplicateWarning.Get(session.UseChinese);
-                }
+                writer.TypeBegin(TypeName);
+                Flag(writer, Ready, ready);
+                Flag(writer, Chinese, chinese);
+                Text(writer, Title, brand + " v" + PlannerText.ModVersion());
+                Flag(writer, nameof(CompanionSettings.ExportPending), exportPending);
+                Flag(writer, nameof(CompanionSettings.ShowOverlay), showOverlay);
+                Flag(writer, nameof(CompanionSettings.Zones), zones);
+                Flag(writer, nameof(CompanionSettings.Arterials), arterials);
+                Flag(writer, nameof(CompanionSettings.Highways), highways);
+                Flag(writer, nameof(CompanionSettings.Transit), transit);
+                Flag(writer, nameof(CompanionSettings.Notes), notes);
+                Flag(writer, nameof(CompanionSettings.ShowCalibration), showCalibration);
+                Flag(writer, nameof(PlanSession.ShowAllMaps), showAllMaps);
+                Flag(writer, nameof(PlanSession.OnlineBusy), onlineBusy);
+                Text(writer, Level, level);
+                writer.PropertyName(nameof(CompanionSettings.Opacity));
+                writer.Write(opacity);
+                Text(writer, nameof(PlanSession.Status), status);
+                Text(writer, nameof(PlanSession.EmptyMessage), emptyMessage);
+                Text(writer, nameof(PlanSession.Selected), selected);
                 Text(writer, Warning, warning);
 
                 writer.PropertyName(Local);
-                writer.ArrayBegin((uint)session.VisibleEntries.Length);
-                foreach (var item in session.VisibleEntries)
+                writer.ArrayBegin((uint)localEntries.Length);
+                for (int i = 0; i < localEntries.Length; i++)
                 {
+                    PlanEntry item = localEntries[i];
                     WriteEntry(writer, item.RelativePath, item.DisplayLabel);
                 }
                 writer.ArrayEnd();
 
                 writer.PropertyName(Online);
-                writer.ArrayBegin((uint)session.OnlinePlans.Length);
-                foreach (var item in session.OnlinePlans)
+                writer.ArrayBegin((uint)onlineEntries.Length);
+                for (int i = 0; i < onlineEntries.Length; i++)
                 {
-                    WriteEntry(writer, item.Id, item.Title + " · " + item.AuthorLabel(session.UseChinese) + " · " + item.MapName);
+                    OnlinePlanSummary item = onlineEntries[i];
+                    WriteEntry(writer, item.Id, item.Title + " · " + item.AuthorLabel(chinese) + " · " + item.MapName);
                 }
                 writer.ArrayEnd();
+                writer.TypeEnd();
             }
 
             /// <summary>本机和在线列表使用相同的两字段展示结构。</summary>
             private static void WriteEntry(IJsonWriter writer, string id, string label)
             {
-                writer.TypeBegin(Entry);
+                writer.TypeBegin(EntryTypeName);
                 Text(writer, Id, id);
                 Text(writer, Label, label);
                 writer.TypeEnd();
