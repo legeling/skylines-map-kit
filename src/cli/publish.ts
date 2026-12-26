@@ -292,9 +292,12 @@ export async function login(input?: string, code?: string, noBrowser = false): P
     if (!address || typeof address === 'string') {
       throw new Error('无法获取本机授权端口');
     }
-    const url = new URL('/api/auth/cli/start', origin);
-    url.searchParams.set('port', String(address.port));
-    url.searchParams.set('state', state);
+    const url = new URL('/', origin);
+    const hashParams = new URLSearchParams({
+      cli_state: state,
+      cli_port: String(address.port),
+    });
+    url.hash = '/account?' + hashParams.toString();
     console.log('请在浏览器打开以下链接。首次使用会引导注册/登录浮游账号，确认授权后自动完成。');
     console.log(url.href);
     if (!noBrowser) {

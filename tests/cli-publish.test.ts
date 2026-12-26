@@ -286,10 +286,13 @@ it(
         }
       }
       expect(output).toContain('首次使用会引导注册/登录浮游账号，确认授权后自动完成');
-      expect(start?.pathname).toBe('/api/auth/cli/start');
-      const state = start!.searchParams.get('state');
+      expect(start?.pathname).toBe('/');
+      const [hashPath, hashQuery] = (start?.hash ?? '').split('?');
+      expect(hashPath).toBe('#/account');
+      const hashParams = new URLSearchParams(hashQuery);
+      const state = hashParams.get('cli_state');
       expect(state).toMatch(/^[0-9a-f]{32}$/);
-      const base = 'http://' + fixture.host + ':' + start!.searchParams.get('port');
+      const base = 'http://' + fixture.host + ':' + hashParams.get('cli_port');
       const callback = base + '/callback?code=' + fixture.code + '&state=';
       expect((await fetch(base + '/wrong')).status).toBe(fixture.notFound);
       expect((await fetch(callback + state, { method: 'POST' })).status).toBe(fixture.notFound);
