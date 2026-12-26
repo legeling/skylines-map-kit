@@ -10,7 +10,7 @@ namespace SkylinesMapPlanner.CS1
     public sealed class PlanManagerPanel : UIPanel
     {
         private const float PanelWidth = 544f;
-        private const float PanelHeight = 654f;
+        private const float PanelHeight = 654f + Row + Gap;
         private const float InspectInterval = 0.08f;
         private const float BannerWidth = 680f;
         private const float BannerHeight = 36f;
@@ -58,15 +58,23 @@ namespace SkylinesMapPlanner.CS1
         private const float LayerTitleY = 318f;
         private const float PresetY = 340f;
         private const float ElevationY = 376f;
-        private const float LayerY = ElevationY + Row + Gap;
-        private const float OpacityY = 522f;
+        private const float PhaseY = ElevationY + Row + Gap;
+        private const float LayerY = PhaseY + Row + Gap;
+        private static readonly string[] PhaseNames =
+        {
+            "一期起步",
+            "至二期",
+            "至三期",
+            "全部"
+        };
+        private const float OpacityY = 522f + Row + Gap;
         private const float SliderX = 112f;
         private const float SliderWidth = ValueX - SliderX - Margin;
         private const float ThumbSize = 18f;
         private const float ValueX = PanelWidth - ShortWidth;
-        private const float StatusY = 560f;
+        private const float StatusY = 560f + Row + Gap;
         private const float StatusHeight = 60f;
-        private const float HintY = 624f;
+        private const float HintY = 624f + Row + Gap;
         private const float HeadingHeight = 22f;
         private const float TextScale = 0.88f;
         private const float HintScale = 0.79f;
@@ -127,6 +135,7 @@ namespace SkylinesMapPlanner.CS1
         private readonly List<UIButton> rows = new List<UIButton>();
         private PlanSession session;
         private PlannerLauncherButton launcher;
+        private readonly UIButton[] phases = new UIButton[PhaseNames.Length];
         private readonly UIButton[] levels = new UIButton[LevelNames.Length];
         private UIButton mapFilter;
         private UIButton legendToggle;
@@ -404,6 +413,21 @@ namespace SkylinesMapPlanner.CS1
                     ElevationY,
                     PresetWidth,
                     () => SetElevation(level));
+            }
+            for (int i = 0; i < phases.Length; i++)
+            {
+                int phase = i + MapPlan.FirstPhase;
+                phases[i] = Button(
+                    this,
+                    PhaseNames[i],
+                    Margin + i * (PresetWidth + Gap),
+                    PhaseY,
+                    PresetWidth,
+                    () =>
+                    {
+                        session.SetVisiblePhase(phase);
+                        Sync();
+                    });
             }
             for (int i = 0; i < Names.Length; i++)
             {
@@ -808,6 +832,27 @@ namespace SkylinesMapPlanner.CS1
             foreach (UIButton button in levels)
             {
                 button.textColor = button.focusedTextColor = button.hoveredTextColor = Muted;
+            }
+            int through = session.VisiblePhase;
+            if (through == MapPlan.AllPhases)
+            {
+                through = MapPlan.LastPhase;
+            }
+            for (int i = 0; i < phases.Length; i++)
+            {
+                UIButton phase = phases[i];
+                phase.isEnabled = session.HasPhasing;
+                phase.tooltip = "";
+                if (!phase.isEnabled)
+                {
+                    phase.tooltip = Cs1Locale.Text("本方案未分期", "No construction phases in this plan");
+                }
+                Color32 ink = Muted;
+                if (phase.isEnabled && through == i + MapPlan.FirstPhase)
+                {
+                    ink = Active;
+                }
+                phase.textColor = phase.focusedTextColor = phase.hoveredTextColor = ink;
             }
             UIButton selected = levels[(int)layers.Elevation];
             selected.textColor = selected.focusedTextColor = selected.hoveredTextColor = Active;

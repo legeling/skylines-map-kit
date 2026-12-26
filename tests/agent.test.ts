@@ -354,7 +354,14 @@ it('runs full CLI pipeline against real files, Skia and SSE bridge', async () =>
       ]),
     );
     const generated = JSON.parse(
-      await run('generate-districts', 'valley.json', '--seeds', 'seeds.json', '--out', 'districts.json'),
+      await run(
+        'generate-districts',
+        'valley.json',
+        '--seeds',
+        'seeds.json',
+        '--out',
+        'districts.json',
+      ),
     );
     expect(generated.stats.generated).toBeGreaterThan(0);
 
@@ -364,7 +371,10 @@ it('runs full CLI pipeline against real files, Skia and SSE bridge', async () =>
     expect(streets.stats.generated).toBeGreaterThan(0);
     const streetMap = JSON.parse(await readFile(join(cwd, 'streets.json'), 'utf8'));
     expect(
-      streetMap.plan.roads.filter((road: { tier: string }) => road.tier === 'local'),
+      streetMap.plan.roads.filter(
+        (road: { tier: string; id: string }) =>
+          road.tier === 'local' || road.id.startsWith('collector-auto-'),
+      ),
     ).toHaveLength(streets.stats.generated);
 
     expect(

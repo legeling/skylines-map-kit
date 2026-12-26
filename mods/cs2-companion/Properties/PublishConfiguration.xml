@@ -3,8 +3,8 @@
   <DisplayName Value="天际线规划器 (Skylines Map Planner)" />
   <ShortDescription Value="1:1 真实尺度城市蓝图贴地施工，支持导出地图与原版路网、复制 AI 规划提示词、高架/地面/地下分层显示与官网方案广场。" />
   <LongDescription>
-【v1.0.5】载入城市后，点左上角常驻罗盘按钮打开浮窗，可直接导出地图、选择规划与切换图层。按 Esc → 选项 → 天际线规划器 v1.0.5 配置工作目录和快捷键。取消高空视角自动隐藏街坊支线，拉高镜头俯瞰全图时始终完整显示所有道路与分区线条，并修复浮窗底部透明度百分比和 + 号被挤出右边界的问题。请只启用一份本地版或订阅版。
-In a city, click the compass at the top left to export a map, select a plan or switch layers. Use Esc → Options → Skylines Map Planner v1.0.5 for the workspace and hotkeys. Keeps all roads and zone lines visible at any camera altitude and fixes opacity row overflow in the floating panel.
+【v1.0.6】载入城市后，点左上角常驻罗盘按钮打开浮窗，可直接导出地图、选择规划、切换 1–4 期施工阶段与显示图层。按 Esc → 选项 → 天际线规划器 v1.0.6 配置工作目录和快捷键。本版新增真实平滑样条曲线道路渲染与浮窗分期施工切换（一期起步 / 至二期 / 至三期 / 全部），并更新商店实机预览图。请只启用一份本地版或订阅版。
+In a city, click the compass at the top left to export a map, select a plan, switch build phases (P1–P4) or toggle layers. Use Esc → Options → Skylines Map Planner v1.0.6 for workspace and hotkeys. Adds smooth spline road curve rendering, phase filtering (P1 Start / P1–2 / P1–3 / All) in the floating panel, and refreshed store screenshots.
 
 天际线规划器（Skylines Map Planner）官方游戏内 Mod，按《都市：天际线 II》1:1 真实路幅（16/24/32/36 m）与地格尺度（1u = 8 m），直接在游戏地形上贴地绘制城市总体规划蓝图。本 Mod 不修改存档数据，随时可以隐藏、关闭或卸载。
 
@@ -31,11 +31,14 @@ Website &amp; 3D Studio: https://skylines.lingxiaotian.com
 Source &amp; Docs: https://github.com/legeling/skylines-map-kit
   </LongDescription>
   <Thumbnail Value="Properties/Thumbnail.png" />
-  <Screenshot Value="Properties/Screenshots/01-Masterplan.png" />
-  <Screenshot Value="Properties/Screenshots/02-Harbor.png" />
+  <Screenshot Value="Properties/Screenshots/01-CS2-InGame.png" />
+  <Screenshot Value="Properties/Screenshots/02-CS2-Official-Maps.png" />
+  <Screenshot Value="Properties/Screenshots/03-3D-WhiteModel.png" />
+  <Screenshot Value="Properties/Screenshots/04-2D-Blueprint.png" />
+  <Screenshot Value="Properties/Screenshots/05-Masterplan-Poster.png" />
   <Tag Value="Code Mod" />
-  <ModVersion Value="1.0.5" />
+  <ModVersion Value="1.0.6" />
   <GameVersion Value="1.*" />
-  <ChangeLog>v1.0.5 取消 1500m 视角高度自动隐藏支线、大幅提升 CS2 渲染预算并扩大山地视锥高差余量，拉高视角俯瞰全图始终显示完整线条；同时修复浮窗底部透明度百分比和 + 按钮被挤出右边界的布局问题。Always keep street and zone lines visible when zoomed out high and fix opacity row right-edge overflow.</ChangeLog>
+  <ChangeLog>v1.0.6 新增真实平滑样条曲线道路渲染（告别折线拐角）、浮窗新增 1–4 期分期施工切换（一期起步 / 至二期 / 至三期 / 全部），同步更新商店实机截图。Added smooth spline road curve rendering, 1-4 build phase filtering in the floating panel, and updated store screenshots.</ChangeLog>
   <ExternalLink Type="github" Url="https://github.com/legeling/skylines-map-kit" />
 </Publish>

@@ -8,7 +8,6 @@ namespace SkylinesMapPlanner.Core
     public static class PlanParser
     {
         private const double ProjectVersion = 1;
-        private const int MaxPhase = 4;
         private const int MaxLabel = 1024;
         private const int MaxNote = 8192;
         private const double MinAreaTwice = 1e-7;
@@ -159,6 +158,11 @@ namespace SkylinesMapPlanner.Core
         {
             return new RoadFeature
             {
+                Phase = Integer(
+                    item,
+                    "phase",
+                    MapPlan.FirstPhase,
+                    MapPlan.LastPhase) ?? MapPlan.AllPhases,
                 Id = Label(item, "id"),
                 Name = Label(item, "name"),
                 Note = Label(item, "note", true),
@@ -191,6 +195,11 @@ namespace SkylinesMapPlanner.Core
         {
             return new InterchangeNode
             {
+                Phase = Integer(
+                    item,
+                    "phase",
+                    MapPlan.FirstPhase,
+                    MapPlan.LastPhase) ?? MapPlan.AllPhases,
                 Id = Label(item, "id"),
                 Name = Label(item, "name"),
                 Note = Label(item, "note", true),
@@ -208,6 +217,7 @@ namespace SkylinesMapPlanner.Core
         {
             return new ZoneFeature
             {
+                DistrictId = Label(item, "districtId", true),
                 Id = Label(item, "id"),
                 Name = Label(item, "name"),
                 Note = Label(item, "note", true),
@@ -220,8 +230,8 @@ namespace SkylinesMapPlanner.Core
                 Phase = Integer(
                     item,
                     "phase",
-                    1,
-                    MaxPhase) ?? 0,
+                    MapPlan.FirstPhase,
+                    MapPlan.LastPhase) ?? MapPlan.AllPhases,
                 TargetPopulation = Integer(
                     item,
                     "targetPopulation",
@@ -252,8 +262,8 @@ namespace SkylinesMapPlanner.Core
                 Phase = Integer(
                     item,
                     "phase",
-                    1,
-                    MaxPhase) ?? 0,
+                    MapPlan.FirstPhase,
+                    MapPlan.LastPhase) ?? MapPlan.AllPhases,
                 Stops = Path(item, "stops")
             };
         }
@@ -271,8 +281,8 @@ namespace SkylinesMapPlanner.Core
                 Phase = Integer(
                     item,
                     "phase",
-                    1,
-                    MaxPhase) ?? 0,
+                    MapPlan.FirstPhase,
+                    MapPlan.LastPhase) ?? MapPlan.AllPhases,
                 Position = Point(ObjectAt(item, "position"))
             };
         }
@@ -281,6 +291,11 @@ namespace SkylinesMapPlanner.Core
         {
             return new NotePin
             {
+                Phase = Integer(
+                    item,
+                    "phase",
+                    MapPlan.FirstPhase,
+                    MapPlan.LastPhase) ?? MapPlan.AllPhases,
                 Id = Label(item, "id"),
                 Title = Label(item, "title"),
                 Detail = Label(item, "detail"),

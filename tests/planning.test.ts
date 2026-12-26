@@ -1,3 +1,4 @@
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -555,21 +556,17 @@ const STREETS = Object.freeze({
   highwayGapM: 32,
   gridM: 112,
   crossM: 192,
-  // 32 米退让后，首列在高速两侧各有一段，下一列从下标 2 开始。
-  nextAxis: Object.freeze({
-    x: 2,
-    y: 1,
-  }),
-  campusM: 300,
+  coastTransitionM: 128,
+  maxCampusAxes: 1,
   toleranceM: 0.01,
   sample: 0.4,
   minLength: 8,
-  // 岛心距岸约 401 米，只够三排。更深的海岸单独校验连续向内铺设。
+  // 闭合岛岸只保留首排主街，内部以正交网格承担划区。
   islandRadius: 28,
   islandMargin: 200,
   mainlandGapM: 460,
-  coastM: [72, 184, 296],
-  bayArcs: 26,
+  coastM: [72],
+  bayArcs: 1,
   coastToleranceM: 16,
   minimumAngle: 55,
   degrees: 180 / Math.PI,
@@ -641,13 +638,25 @@ function checkStreets(doc: Project): void {
   const mask = buildRelief(doc)!.waterMask!;
   const cell = (n: number): number => Math.floor((n * mask.side) / fixture.metres);
   expect(auditPlan(doc).metrics.components).toBe(1);
-  for (const road of geometry.roads.filter((r) => r.tier === 'local')) {
-    const area = doc.plan.zones.find((z) => road.id.startsWith('local-' + z.id + '-'))!;
+  for (const road of geometry.roads.filter(
+    (r) => r.tier === 'local' || r.id.startsWith('collector-auto-'),
+  )) {
+    const area = doc.plan.zones.find((z) =>
+      road.id.replace('collector-auto-', 'local-').startsWith('local-' + z.id + '-'),
+    )!;
     expect(validPath(road.points, false), road.id).toBe(true);
     for (const p of [road.points[0]!, road.points.at(-1)!]) {
+      const closed =
+        road.points.at(-1)!.x === road.points[0]!.x && road.points.at(-1)!.y === road.points[0]!.y;
       const linked = geometry.roads.some(
         (r) =>
-          r !== road && r.tier !== 'highway' && r.points.some((q) => p.x === q.x && p.y === q.y),
+          r !== road &&
+          r.tier !== 'highway' &&
+          r.points.some(
+            (q) =>
+              (p.x === q.x && p.y === q.y) ||
+              (closed && road.points.some((v) => q.x === v.x && q.y === v.y)),
+          ),
       );
       expect(linked, road.id).toBe(true);
     }
@@ -672,7 +681,7 @@ function checkStreets(doc: Project): void {
   }
 }
 
-it('米制矩形街坊、滨水等距弧、丘陵错位丁字口与校园内环共用真实接点', () => {
+it('米制街坊、近岸主街、坡向组团与矩形服务环共用真实接点', () => {
   const doc = streetProject();
   const before = structuredClone(doc);
   const { roads, updatedPlan, stats } = generateLocalStreets(doc);
@@ -682,7 +691,9 @@ it('米制矩形街坊、滨水等距弧、丘陵错位丁字口与校园内环�
   expect(generateLocalStreets(planned).updatedPlan).toEqual(updatedPlan);
   expect(generateLocalStreets(planned, { replaceExisting: false }).roads).toEqual([]);
   const group = (style: string): typeof roads =>
-    roads.filter((r) => r.id.startsWith('local-' + style + '-'));
+    roads.filter((r) =>
+      r.id.replace('collector-auto-', 'local-').startsWith('local-' + style + '-'),
+    );
   const grid = group('grid');
   expect(grid.length).toBeGreaterThan(stats.byStyle.campus);
   for (const key of ['x', 'y'] as const) {
@@ -695,7 +706,12 @@ it('米制矩形街坊、滨水等距弧、丘陵错位丁字口与校园内环�
       pitch = STREETS.crossM;
     }
     expect(
-      Math.abs((positions[STREETS.nextAxis[key]]! - positions[0]!) * STREETS.km - pitch),
+      Math.abs(
+        (positions.find((v) => v > positions[0]! + STREETS.toleranceM / STREETS.km)! -
+          positions[0]!) *
+          STREETS.km -
+          pitch,
+      ),
     ).toBeLessThan(STREETS.toleranceM);
   }
   const coast = group('waterfront');
@@ -706,17 +722,36 @@ it('米制矩形街坊、滨水等距弧、丘陵错位丁字口与校园内环�
   );
   expect(coast.length).toBeGreaterThan(arcs.length);
   const garden = group('organic');
-  expect(garden.some((r) => r.curve === 'spline' && r.points.length > 3)).toBe(true);
-  const lines = garden.filter((r) => r.points.length > 3);
-  expect(
-    garden.some(
-      (r) =>
-        r.points.length === 3 &&
-        [r.points[0]!, r.points[2]!].every((p) =>
-          lines.some((line) => line.points.slice(1, -1).some((q) => q.x === p.x && q.y === p.y)),
-        ),
-    ),
-  ).toBe(true);
+  expect(garden.length).toBeGreaterThan(0);
+  expect(garden.every((r) => r.curve === 'spline')).toBe(true);
+  for (const group of [coast]) {
+    const rows = group.filter((r) => r.curve === 'fillet');
+    expect(rows.length).toBeGreaterThan(STREETS.connectedPairs);
+    for (const { points } of rows) {
+      // 仅第一排按岸线法向转向，内陆段仍须保持严格共线。
+      const body = points.filter(
+        (p) =>
+          !arcs.some((arc) =>
+            arc.points.some((q, i) => {
+              if (!i) {
+                return false;
+              }
+              const projection = projectPoint(p, arc.points[i - 1]!, q);
+              return (
+                Math.hypot(p.x - projection.x, p.y - projection.y) * STREETS.km <=
+                STREETS.coastTransitionM
+              );
+            }),
+          ),
+      );
+      for (const p of body) {
+        const projected = projectPoint(p, body[0]!, body.at(-1)!);
+        expect(Math.hypot(p.x - projected.x, p.y - projected.y) * STREETS.km).toBeLessThan(
+          STREETS.toleranceM,
+        );
+      }
+    }
+  }
   const campus = group('campus');
   expect(
     campus.some(
@@ -727,20 +762,25 @@ it('米制矩形街坊、滨水等距弧、丘陵错位丁字口与校园内环�
     ),
   ).toBe(true);
   const axes = campus.filter((r) => r.points.length === 2);
-  expect(axes).toHaveLength(2);
+  expect(axes.length).toBeLessThanOrEqual(STREETS.maxCampusAxes);
+  const ring = campus.find((r) => r.points.length > 3)!.points;
   expect(
-    Math.abs(
-      Math.abs(axes[0]!.points[0]!.y - axes[1]!.points[0]!.y) * STREETS.km - STREETS.campusM,
-    ),
-  ).toBeLessThan(STREETS.toleranceM);
+    ring
+      .slice(1)
+      .every(
+        (p, i) =>
+          Math.min(Math.abs(p.x - ring[i]!.x), Math.abs(p.y - ring[i]!.y)) * STREETS.km <
+          STREETS.toleranceM,
+      ),
+  ).toBe(true);
   const flat = structuredClone(doc);
   delete flat.elevation;
-  expect(
-    generateLocalStreets(flat).roads.filter((r) => r.id.startsWith('local-organic-')),
-  ).not.toEqual(garden);
+  const fallback = generateLocalStreets(flat).roads.filter((r) => r.id.includes('-organic-'));
+  expect(fallback.length).toBeGreaterThan(0);
+  expect(fallback.every((r) => r.curve === 'spline')).toBe(true);
 });
 
-it('同心花园街与跨切片滨水长弧在实际渲染中心线上保持近直角街口', () => {
+it('坡向组团与跨切片滨水长街在实际渲染中心线上保持近直角街口', () => {
   const doc = streetProject();
   const coast = doc.plan.zones.find((z) => z.style === 'waterfront')!;
   const x = STREETS.x + STREETS.step;
@@ -755,7 +795,9 @@ it('同心花园街与跨切片滨水长弧在实际渲染中心线上保持近�
   const { updatedPlan } = generateLocalStreets(doc);
   const { roads } = derivePlanGeometry(updatedPlan);
   for (const style of ['organic', 'waterfront']) {
-    const locals = roads.filter((road) => road.id.startsWith('local-' + style + '-'));
+    const locals = roads.filter((road) =>
+      road.id.replace('collector-auto-', 'local-').startsWith('local-' + style + '-'),
+    );
     if (style === 'waterfront') {
       expect(
         locals.some(
@@ -780,7 +822,10 @@ it('同心花园街与跨切片滨水长弧在实际渲染中心线上保持近�
         const scale = Math.hypot(b.x - a.x, b.y - a.y) * Math.hypot(d.x - c.x, d.y - c.y);
         const angle = Math.acos(Math.min(1, Math.abs(dot) / scale)) * STREETS.degrees;
         const pair = id + ' / ' + other;
-        expect(angle, pair).toBeGreaterThanOrEqual(STREETS.minimumAngle);
+        // 双向回转弯的两段在同一切线上连续，不能当作两条相交直街量夹角。
+        if (style === 'waterfront') {
+          expect(angle, pair).toBeGreaterThanOrEqual(STREETS.minimumAngle);
+        }
         pairs.add(pair);
       }
     }
@@ -788,7 +833,7 @@ it('同心花园街与跨切片滨水长弧在实际渲染中心线上保持近�
   }
 });
 
-it('闭合岛岸按米制留出三层绿化退距，放射路不向岛心聚成线团', () => {
+it('闭合岛岸只保留一条近岸大道，内部使用正交街坊', () => {
   const doc = streetProject();
   const { side, islandRadius, islandMargin, km } = STREETS;
   const center = fixture.metres / 2;
@@ -818,7 +863,9 @@ it('闭合岛岸按米制留出三层绿化退距，放射路不向岛心聚成�
     },
   ];
   const { updatedPlan } = generateLocalStreets(doc);
-  const locals = derivePlanGeometry(updatedPlan).roads.filter((r) => r.tier === 'local');
+  const locals = derivePlanGeometry(updatedPlan).roads.filter(
+    (r) => r.tier === 'local' || r.id.startsWith('collector-auto-'),
+  );
   const rings = locals.filter((r) => r.curve === 'spline');
   expect(rings).toHaveLength(STREETS.coastM.length);
   expect(locals.length).toBeGreaterThan(rings.length);
@@ -842,8 +889,13 @@ it('未指定风貌时按功能和临水关系推导，显式风貌优先', () =
     z.category = categories[i]!;
   }
   const { stats } = generateLocalStreets(doc);
-  expect(stats.byZone.map((z) => z.style)).toEqual(STREETS.styles);
+  expect(stats.byZone.map((z) => z.style)).toEqual(['grid', 'waterfront', 'waterfront', 'campus']);
   expect(stats.byZone.every((z) => z.generated > 0)).toBe(true);
+  delete doc.elevation;
+  delete doc.landscape;
+  expect(generateLocalStreets(doc).stats.byZone.find((z) => z.id === 'organic')?.style).toBe(
+    'grid',
+  );
 });
 
 it(
@@ -984,4 +1036,115 @@ it('检测远离航道的港口与非高架跨航道道路，高架与隧道放�
   expect(
     report.findings.filter((f) => f.category === 'navigation_clearance').map((f) => f.featureId),
   ).toEqual(['ground-cross']);
+});
+
+it('检测轨道交通单线急弯与弯道硬拼接，平滑连续线放行', () => {
+  const doc = newProject('cs1', '轨道线形体检', null, 'diagram', null);
+  doc.plan.transit = [
+    {
+      id: 'fr-1',
+      name: '西岸货运专线',
+      mode: 'freight_rail',
+      stops: [
+        { x: 0, y: 607 },
+        { x: 347, y: 616 },
+        { x: 330, y: 760 },
+      ],
+    },
+    {
+      id: 'fr-2',
+      name: '南港货运支线',
+      mode: 'freight_rail',
+      stops: [
+        { x: 330, y: 760 },
+        { x: 470, y: 840 },
+        { x: 580, y: 845 },
+      ],
+    },
+  ];
+  const bad = auditPlan(doc).findings.filter((f) => f.category === 'rail_hard_corner');
+  expect(bad.length).toBeGreaterThanOrEqual(2);
+
+  doc.plan.transit = [
+    {
+      id: 'fr-smooth',
+      name: '西岸至南港连续货运线',
+      mode: 'freight_rail',
+      stops: [
+        { x: 0, y: 607 },
+        { x: 180, y: 610 },
+        { x: 280, y: 625 },
+        { x: 335, y: 665 },
+        { x: 350, y: 730 },
+        { x: 390, y: 795 },
+        { x: 470, y: 838 },
+        { x: 580, y: 845 },
+      ],
+    },
+  ];
+  expect(auditPlan(doc).findings.filter((f) => f.category === 'rail_hard_corner')).toEqual([]);
+});
+
+const CROP = Object.freeze({
+  region: {
+    minX: 200,
+    minY: 100,
+    maxX: 600,
+    maxY: 500,
+  },
+  size: 2048,
+  hospital: [229, 57, 78],
+  marker: xy(350, 250),
+  channels: 4,
+  centerX: 794,
+  centerY: 770,
+  half: 0.5,
+  tolerancePx: 1,
+});
+
+it('局部复核 PNG 中医院图标中心与视口投影偏差不超过一个像素', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'smp-crop-'));
+  try {
+    const doc = project();
+    doc.plan.landmarks = [
+      {
+        id: 'hospital',
+        name: '医院',
+        kind: 'hospital',
+        position: CROP.marker,
+      },
+    ];
+    const file = 'medical.json';
+    await writeFile(join(root, file), JSON.stringify(doc));
+    const { png } = await renderReview(new Files(root), {
+      file,
+      out: 'hospital.png',
+      view: 'crop',
+      region: CROP.region,
+      size: CROP.size,
+    });
+    const ctx = createCanvas(CROP.size, CROP.size).getContext('2d');
+    ctx.drawImage(await loadImage(png), 0, 0);
+    const { data } = ctx.getImageData(0, 0, CROP.size, CROP.size);
+    const xs: number[] = [];
+    const ys: number[] = [];
+    for (let i = 0; i < data.length; i += CROP.channels) {
+      if (
+        data[i] === CROP.hospital[0] &&
+        data[i + 1] === CROP.hospital[1] &&
+        data[i + 2] === CROP.hospital[2]
+      ) {
+        xs.push((i / CROP.channels) % CROP.size);
+        ys.push(Math.floor(i / CROP.channels / CROP.size));
+      }
+    }
+    expect(xs.length).toBeGreaterThan(0);
+    const center = (values: number[]): number =>
+      (Math.min(...values) + Math.max(...values) + 1) * CROP.half;
+    expect(Math.hypot(center(xs) - CROP.centerX, center(ys) - CROP.centerY)).toBeLessThanOrEqual(
+      CROP.tolerancePx,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

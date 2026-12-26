@@ -776,6 +776,15 @@
                     "type": "string",
                     "maxLength": 8192
                   },
+                  "phase": {
+                    "type": "number",
+                    "enum": [
+                      1,
+                      2,
+                      3,
+                      4
+                    ]
+                  },
                   "tier": {
                     "type": "string",
                     "enum": [
@@ -873,6 +882,15 @@
                     "type": "string",
                     "maxLength": 8192
                   },
+                  "phase": {
+                    "type": "number",
+                    "enum": [
+                      1,
+                      2,
+                      3,
+                      4
+                    ]
+                  },
                   "kind": {
                     "type": "string",
                     "enum": [
@@ -942,6 +960,11 @@
                   "note": {
                     "type": "string",
                     "maxLength": 8192
+                  },
+                  "districtId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
                   },
                   "category": {
                     "type": "string",
@@ -1152,6 +1175,15 @@
                       "y"
                     ],
                     "additionalProperties": false
+                  },
+                  "phase": {
+                    "type": "number",
+                    "enum": [
+                      1,
+                      2,
+                      3,
+                      4
+                    ]
                   },
                   "severity": {
                     "type": "string",

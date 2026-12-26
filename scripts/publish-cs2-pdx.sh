@@ -114,7 +114,7 @@ $env:DOTNET_ROLL_FORWARD = "LatestMajor"
 $xmlPath = Join-Path $dir "Properties\PublishConfiguration.xml"
 $contentDir = Join-Path $dir "content"
 if ("__CMD__" -eq "Update") {
-  & $pub Update $xmlPath -v
+  & $pub Update $xmlPath -c $contentDir -v
 } else {
   $version = ([xml](Get-Content -LiteralPath $xmlPath -Raw -Encoding UTF8)).Publish.ModVersion.Value
   $dll = Join-Path $contentDir "SkylinesMapPlanner.dll"

@@ -14,6 +14,10 @@ describe('prompt builder', () => {
 
     expect(PLANNER_SYSTEM_PROMPT).toContain('0..1000');
     expect(prompt).toContain('14.336');
+    expect(prompt).toContain('连续平原共享街道主轴');
+    expect(prompt).toContain('local');
+    expect(prompt).toContain('freight_rail');
+    expect(prompt + PLANNER_SYSTEM_PROMPT).not.toMatch(/85%|≥ 14|全图规划饱满/);
     expect(prompt).toContain('西北风');
     expect(prompt).toContain('工业区靠右下角');
     expect(prompt).toContain('"gameVersion": "cs2"');

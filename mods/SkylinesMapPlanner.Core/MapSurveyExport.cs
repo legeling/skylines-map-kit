@@ -197,8 +197,8 @@ namespace SkylinesMapPlanner.Core
                     + "Save only the final plan object as a standalone MapPlan named <plan-name>.smp.json in the same map folder. Write it directly or run this command there:\n"
                     + send
                     + "3. Render and display both high-resolution previews directly in your final reply. Text alone is not sufficient. "
-                    + "① Final master plan overview (smp render planned.json --mode showcase --sheet master --out masterplan-overview.png). "
-                    + "② Starter area construction detail (smp review planned.json --region <starter-area-x1,y1,x2,y2> --out starter-detail.png).\n"
+                    + "① Final master plan overview (smp render planned.json --mode showcase --sheet masterplan --out masterplan-overview.png). "
+                    + "② Starter area construction detail (smp render-review planned.json --view crop --region <starter-area-x1,y1,x2,y2> --out starter-detail.png).\n"
                     + "Confirm the file exists and report its absolute path, actual validation results and key planning decisions.";
             }
             // 显式指定父目录，CLI 再追加 mapId。命令中不插入用户目录或地图名，以免特殊字符被 shell 解释。
@@ -225,8 +225,8 @@ namespace SkylinesMapPlanner.Core
                 + "可直接写入，或在该目录执行以下命令，让 CLI 自动追加地图标识：\n"
                 + send
                 + "3. 必须渲染并在最终回复中直接展示两张高清预览图（不能只发纯文字）："
-                + "① 终局规划全景图（smp render planned.json --mode showcase --sheet master --out masterplan-overview.png）；"
-                + "② 起步区施工详图（smp review planned.json --region <起步区x1,y1,x2,y2> --out starter-detail.png）。\n"
+                + "① 终局规划全景图（smp render planned.json --mode showcase --sheet masterplan --out masterplan-overview.png）；"
+                + "② 起步区施工详图（smp render-review planned.json --view crop --region <起步区x1,y1,x2,y2> --out starter-detail.png）。\n"
                 + "确认文件已落盘，回报完整文件路径、实际校验结果和规划要点。";
         }
 

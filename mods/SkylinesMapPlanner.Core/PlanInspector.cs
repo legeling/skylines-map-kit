@@ -125,13 +125,14 @@ namespace SkylinesMapPlanner.Core
             MapPlan plan,
             LayerVisibility layers,
             WorldXZ cursor,
-            bool useChinese)
+            bool useChinese,
+            int visiblePhase = MapPlan.AllPhases)
         {
             if (plan == null || !layers.Visible)
             {
                 return "";
             }
-            return OverlayGeometry.Build(plan, layers).Inspector.DescribeAt(cursor, useChinese);
+            return OverlayGeometry.Build(plan, layers, visiblePhase).Inspector.DescribeAt(cursor, useChinese);
         }
 
         /// <summary>按类别、道路层次和距离依次决胜。先排除包围盒外的要素，避免逐帧重采样。</summary>

@@ -30,7 +30,17 @@ export interface CoverageGap {
   center: Point2D;
   bounds: Region;
 }
+export interface DevelopmentMetrics {
+  buildableAreaKm2: number;
+  developedAreaKm2: number;
+  greenAreaKm2: number;
+  unassignedAreaKm2: number;
+  /** 范围外未被建设占用的自然面积，含山水和绿地。 */
+  outsideDevelopmentKm2: number;
+  uncoveredBuildable: CoverageGap[];
+}
 export interface CoverageMetrics {
+  developmentMetrics?: DevelopmentMetrics;
   buildableAreaKm2: number | null;
   buildableCoveragePct: number | null;
   developedCoveragePct: number | null;
@@ -79,6 +89,22 @@ export function cellCenter(axis: number): number {
  * @throws 无，缺测返回空值。
  */
 export function buildableMask(data: SurveyData): Uint8Array | null {
+  return terrainMask(data, false);
+}
+
+/**
+ * 生态用地只排除水域。建设覆盖率仍由独立的可建掩膜统计。
+ * @throws 无，数据不全时返回空值。
+ */
+export function landMask(data: SurveyData): Uint8Array | null {
+  return terrainMask(data, true);
+}
+
+/**
+ * 两种掩膜使用同一套格心采样，避免山脚与水边产生半格偏移。
+ * @throws 无。
+ */
+function terrainMask(data: SurveyData, includeSlopes: boolean): Uint8Array | null {
   if (!data.relief || !data.hasWater) {
     return null;
   }
@@ -87,7 +113,11 @@ export function buildableMask(data: SurveyData): Uint8Array | null {
     const u = cellCenter(i % grid.side) / units.side;
     const v = cellCenter(Math.floor(i / grid.side)) / units.side;
     const { kind } = probeAt(data.relief, data.spanM, u, v);
-    mask[i] = Number(kind === 'flat' || kind === 'incline');
+    if (includeSlopes) {
+      mask[i] = Number(kind !== 'water');
+    } else {
+      mask[i] = Number(kind === 'flat' || kind === 'incline');
+    }
   }
   return mask;
 }
@@ -108,6 +138,23 @@ export function paintCells(polygon: Point2D[], visit: (index: number) => void): 
       }
     }
   }
+}
+
+/**
+ * 按所有开发组团的并集标记格心。未声明范围的工程沿用全图统计。
+ * @throws 开发边界退化时抛出错误。
+ */
+export function developmentMask(areas: Project['developmentAreas']): Uint8Array | undefined {
+  if (!areas) {
+    return undefined;
+  }
+  const mask = new Uint8Array(lattice.count);
+  for (const area of areas) {
+    paintCells(area.polygon, (i) => {
+      mask[i] = 1;
+    });
+  }
+  return mask;
 }
 
 /**
@@ -222,6 +269,7 @@ export function measureCoverage(
   mask: Uint8Array | null,
   zones: ZoneFeature[],
   spanM: number,
+  areas?: Project['developmentAreas'],
 ): CoverageMetrics {
   const result: CoverageMetrics = {
     buildableAreaKm2: null,
@@ -264,6 +312,32 @@ export function measureCoverage(
     green += Number(coverage[i] === grid.green);
   }
   const area = (spanM / units.metresPerKm / grid.side) ** 2;
+  const scope = developmentMask(areas);
+  if (scope) {
+    let buildable = 0;
+    let built = 0;
+    let parks = 0;
+    let natural = 0;
+    const missing = open.slice();
+    for (let i = 0; i < scope.length; i++) {
+      if (!scope[i]) {
+        natural += Number(coverage[i] !== grid.developed);
+        missing[i] = 0;
+      } else if (mask[i]) {
+        buildable++;
+        built += Number(coverage[i] === grid.developed);
+        parks += Number(coverage[i] === grid.green);
+      }
+    }
+    result.developmentMetrics = {
+      buildableAreaKm2: buildable * area,
+      developedAreaKm2: built * area,
+      greenAreaKm2: parks * area,
+      unassignedAreaKm2: (buildable - built - parks) * area,
+      outsideDevelopmentKm2: natural * area,
+      uncoveredBuildable: gaps(missing, area),
+    };
+  }
   result.buildableAreaKm2 = total * area;
   if (!total) {
     result.unknowns.push('未检测到可建陆地，覆盖率无有效分母');
@@ -282,5 +356,10 @@ export function measureCoverage(
  */
 export function analyzeCoverage(project: Project): CoverageMetrics {
   const data = surveyData(project);
-  return measureCoverage(buildableMask(data), project.plan.zones, data.spanM);
+  return measureCoverage(
+    buildableMask(data),
+    project.plan.zones,
+    data.spanM,
+    project.developmentAreas,
+  );
 }

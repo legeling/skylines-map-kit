@@ -282,10 +282,11 @@ const PHASE = Object.freeze({
     cs2: [128, 240],
     cs1: [96, 208],
   }),
-  bandsM: Object.freeze({
-    cs2: [72, 184, 296, 408, 520],
-    cs1: [56, 136, 216, 296, 376],
+  coastM: Object.freeze({
+    cs2: 72,
+    cs1: 56,
   }),
+  localWidthM: 16,
   coastalSlackM: 12,
   localDepthM: Object.freeze({
     cs2: 56,
@@ -499,7 +500,11 @@ for (const game of ['cs2', 'cs1'] as const) {
           .filter((r) => r.points.every((p) => p[key] === r.points[0]![key]))
           .map((r) => r.points[0]![key])
           .sort((a, b) => a - b);
-        const actual = (positions[1]! - positions[0]!) * metresPerUnit(plan);
+        // 同轴两段可分别在内街收口，按不同坐标量取街距。
+        const actual =
+          (positions.find((v) => v > positions[0]! + PHASE.precisionM / metresPerUnit(plan))! -
+            positions[0]!) *
+          metresPerUnit(plan);
         expect(Math.abs(actual - pitch[i]!)).toBeLessThan(PHASE.precisionM);
       }
     }
@@ -529,7 +534,7 @@ for (const game of ['cs2', 'cs1'] as const) {
     }
   });
 
-  it(game + ' 深滨水办公区从岸边逐排铺到内陆', () => {
+  it(game + ' 滨水单大道与内陆正交街坊按真实净深布街', () => {
     const { plan, polygon } = rectZone(game, PHASE.districtM, PHASE.officeM);
     const doc = surveyed(plan);
     plan.zones = [{ id: 'coast', name: '滨海办公', category: 'office', polygon }];
@@ -554,12 +559,42 @@ for (const game of ['cs2', 'cs1'] as const) {
     const setbacks = roads
       .filter((r) => r.curve === 'spline')
       .map((r) => (r.points[0]!.y - (rows * PHASE.map) / side) * metresPerUnit(plan));
-    for (const expected of PHASE.bandsM[game]) {
-      expect(
-        setbacks.some((m) => Math.abs(m - expected) < PHASE.coastalSlackM),
-        String(expected),
-      ).toBe(true);
-    }
+    expect(setbacks).toHaveLength(1);
+    expect(Math.abs(setbacks[0]! - PHASE.coastM[game])).toBeLessThan(PHASE.coastalSlackM);
+    const streets = roads.filter(
+      ({ curve, points }) =>
+        curve === 'fillet' &&
+        Math.abs(points[0]!.x - points.at(-1)!.x) > Math.abs(points[0]!.y - points.at(-1)!.y),
+    );
+    expect(streets.length).toBeGreaterThan(1);
+    const [a, b] = streets[0]!.points;
+    const dx = b!.x - a!.x;
+    const dy = b!.y - a!.y;
+    // 主干开口退让后，首排可能由两侧短街组成。量取最近的不同排，而非数组中的下一条。
+    const pitch = Math.min(
+      ...streets
+        .map(({ points }) => {
+          const p = points[0]!;
+          return (
+            (Math.abs(dx * (p.y - a!.y) - dy * (p.x - a!.x)) / Math.hypot(dx, dy)) *
+            metresPerUnit(plan)
+          );
+        })
+        .filter((m) => m > PHASE.precisionM),
+    );
+    expect(pitch - PHASE.localWidthM).toBeCloseTo(2 * PHASE.localDepthM[game], 1);
+    plan.roads.push({
+      id: 'coastal',
+      name: '现有滨海大道',
+      tier: 'collector',
+      points: [
+        { x: 0, y: roads.find((r) => r.curve === 'spline')!.points[0]!.y },
+        { x: PHASE.map, y: roads.find((r) => r.curve === 'spline')!.points[0]!.y },
+      ],
+    });
+    const reused = generateLocalStreets(doc).roads;
+    expect(reused.length).toBeGreaterThan(1);
+    expect(reused.some((r) => r.curve === 'spline')).toBe(false);
   });
 
   it(game + ' 单个购地区块按真实沿街深度计量，高架和隧道均不计入地面路长', () => {
@@ -591,6 +626,13 @@ for (const game of ['cs2', 'cs1'] as const) {
       report.findings.some((f) => f.category === 'sparse_streets' && f.severity === 'warning'),
     ).toBe(true);
     expect(auditPlan(doc).metrics.frontage).toBeUndefined();
+    plan.roads[0]!.tier = 'arterial';
+    const restricted = auditPlan(doc, { mode: 'masterplan' });
+    expect(restricted.metrics.frontage?.urbanZonablePct).toBe(0);
+    expect(restricted.metrics.frontage?.medianTileStreetM).toBe(0);
+    expect(restricted.findings.find((f) => f.category === 'sparse_streets')?.message).toContain(
+      '检查街坊进深、边缘收口或收缩过宽的开发边界',
+    );
   });
 }
 

@@ -7,6 +7,7 @@ import { expect, it } from 'vitest';
 import { Files } from '../src/cli/files';
 import { saveDistricts } from '../src/cli/plan-ops';
 import { validPath } from '../src/core/plan-geometry';
+import { pointInPolygon } from '../src/core/geometry-edit';
 import {
   analyzeCoverage,
   analyzeMap,
@@ -32,7 +33,9 @@ const testMap = Object.freeze({
   hot: 128,
   cold: 127,
   windSide: 2,
-  minCoverage: 85,
+  slopeRise: 10,
+  slopeCell: 48,
+  forestRadius: 140,
   coastCells: 80,
   timeout: 30000,
   masterplan: 'masterplan',
@@ -174,16 +177,9 @@ it('并集不重复计数，绿地和开发地分别计量，两块连续空白�
   doc.plan.zones = [box('park', 0, 0, 1000, 1000)];
   const audit = auditPlan(doc, master);
   expect(audit.metrics.coverage?.buildableCoveragePct).toBe(100);
-  expect(audit.findings).toContainEqual(
-    expect.objectContaining({
-      category: 'low_developed_coverage',
-      severity: 'error',
-    }),
-  );
+  expect(audit.findings.some((f) => f.category === 'low_developed_coverage')).toBe(false);
   doc.plan.zones = [box('commercial', 0, 0, 750, 1000)];
-  expect(auditPlan(doc, master).findings.find((f) => f.category === 'low_coverage')?.severity).toBe(
-    'warning',
-  );
+  expect(auditPlan(doc, master).findings.some((f) => f.category === 'low_coverage')).toBe(false);
 });
 
 it('排除陡坡和水域，缺少任一依据均不假定全图可建', () => {
@@ -214,7 +210,7 @@ it('排除陡坡和水域，缺少任一依据均不假定全图可建', () => {
 });
 
 it(
-  '合成河谷中三个相互隔离的陆地种子，水平切桥后无孔、无重叠且可直接加载',
+  '合成河谷中三个相互隔离的陆地种子，按短切口分片后无孔、无重叠且可直接加载',
   () => {
     const doc = heightProject('cs2', true);
     const seeds = [
@@ -223,7 +219,9 @@ it(
       seed('west', 'park', 127, 994),
     ];
     const { zones, updatedPlan, stats } = generateDistricts(doc, { seeds });
-    expect(stats.buildableCoveragePct).toBeGreaterThanOrEqual(testMap.minCoverage);
+    expect(stats.buildableCoveragePct).toBe(
+      analyzeCoverage({ ...doc, plan: updatedPlan }).buildableCoveragePct,
+    );
     expect(stats.generated).toBeGreaterThan(seeds.length);
     expect(stats.uncovered[0]?.center.x).toBeGreaterThan(seeds[1]!.x);
     for (const { id } of seeds) {
@@ -347,7 +345,9 @@ it('锁定机场、斜边港口和指定公园保持原始顶点，湖泊及无�
   const filledArea = result.zones.reduce((sum, z) => sum + polygonInfo(z.polygon).area, 0);
   const occupiedArea = (side * (side - 4) - 8 ** 2) * (testMap.span / side) ** 2;
   expect(filledArea).toBeCloseTo(occupiedArea);
-  expect(result.stats.buildableCoveragePct).toBeGreaterThan(testMap.minCoverage);
+  expect(result.stats.buildableCoveragePct).toBe(
+    analyzeCoverage({ ...doc, plan: result.updatedPlan }).buildableCoveragePct,
+  );
   disjoint(result.zones);
   const open = generateDistricts(doc, {
     seeds,
@@ -463,7 +463,7 @@ it('油、矿、农热点使用相同强度阈值，竞争时资源种子优先�
   expect(issues.filter((f) => f.category === 'missing_specialization')).toHaveLength(3);
 });
 
-it('五块稀疏方案被退回，局部风向与平均风相反时按羽流交叠定位敏感用地', () => {
+it('稀疏方案保留真实工程错误，局部风向与平均风相反时按羽流交叠定位敏感用地', () => {
   const doc = plain();
   doc.plan.zones = [
     box('oil', 60, 80, 50, 50),
@@ -476,9 +476,8 @@ it('五块稀疏方案被退回，局部风向与平均风相反时按羽流交�
   expect(auditPlan(doc).metrics.coverage).toBeUndefined();
   const report = auditPlan(doc, master);
   const errors = report.findings.filter((f) => f.severity === 'error');
-  expect(errors.find((f) => f.category === 'low_coverage')?.position).toEqual(
-    report.metrics.coverage?.uncoveredBuildable[0]?.center,
-  );
+  expect(report.findings.some((f) => f.category === 'low_coverage')).toBe(false);
+  expect(report.metrics.coverage?.uncoveredBuildable.length).toBeGreaterThan(0);
   expect(errors.filter((f) => f.category === 'missing_utility')).toHaveLength(3);
   expect(errors.filter((f) => f.category === 'unreachable_zone')).toHaveLength(4);
   expect(errors.find((f) => f.category === 'industrial_wind')?.measured?.sensitiveId).toBe(
@@ -585,6 +584,19 @@ it(
         expect(summary.stats).toEqual(cli.stats);
         expect(JSON.parse(await run('audit-plan', out, '--mode', 'masterplan'))).toEqual(report);
       }
+      const developmentAreas = [
+        {
+          id: 'town',
+          name: '主城',
+          polygon: box('office', 0, 0, testMap.span, testMap.span).polygon,
+        },
+      ];
+      const bounded = 'bounded.json';
+      await writeFile(join(cwd, seedsFile), JSON.stringify({ seeds, developmentAreas }));
+      await run('generate-districts', file, '--seeds', seedsFile, '--out', bounded);
+      const saved = await files.document(bounded);
+      expect(saved.project?.developmentAreas).toEqual(developmentAreas);
+      expect(saved.plan).not.toHaveProperty('developmentAreas');
       for (const args of [
         { file, seeds, out: file },
         { file, seeds, seedsFile, out: 'bad.json' },
@@ -602,3 +614,183 @@ it(
   },
   testMap.timeout,
 );
+
+it.each(['park', 'forestry'] as const)('生态分区 %s 覆盖山坡但不增加平地绿地率', (category) => {
+  const doc = plain();
+  const { side, slopeRise, slopeCell, forestRadius, span } = testMap;
+  const samples = Uint16Array.from(
+    { length: side ** 2 },
+    (_, i) => Math.max(0, (i % side) - side / 2) * slopeRise,
+  );
+  doc.terrain = pngURL(encodeHeight({ side, samples }));
+  const east = (span * slopeCell) / side;
+  const center = span / 2;
+  const forest = { ...seed('ridge', category, east, center), maxRadius: forestRadius };
+  expect(() => generateDistricts(doc, { seeds: [{ ...forest, category: 'office' }] })).toThrow(
+    /不可建/,
+  );
+  const { updatedPlan, zones } = generateDistricts(doc, { seeds: [forest] });
+  expect(zones).toHaveLength(1);
+  expect(zones[0]!.districtId).toBe(forest.id);
+  expect(pointInPolygon(point(east, center), zones[0]!.polygon)).toBe(true);
+  const result = { ...doc, plan: updatedPlan };
+  expect(analyzeCoverage(result).greenCoveragePct).toBe(0);
+  expect(auditPlan(result).findings.some((f) => f.category === 'zone_slope')).toBe(false);
+  const mixed = generateDistricts(doc, {
+    seeds: [seed('town', 'commercial', center / 2, center), forest],
+  });
+  for (const zone of mixed.zones.filter((z) => z.category === 'commercial')) {
+    expect(zone.polygon.every((p) => p.x <= center + lattice.step)).toBe(true);
+  }
+});
+
+it('锁定设施留洞，周围公园按短轴切开并保留同一片区标识和名称', () => {
+  const doc = plain();
+  const airport = box('airport', 400, 420, 200, 160);
+  doc.plan.zones = [airport];
+  const park = seed('forest', 'park', 100, 500);
+  const { zones } = generateDistricts(doc, { seeds: [park] });
+  const parts = zones.filter((z) => z.category === 'park');
+  expect(parts).toHaveLength(2);
+  for (const part of parts) {
+    expect(part.districtId).toBe(park.id);
+    expect(part.name).toBe(park.name);
+    expect(pointInPolygon(point(500, 500), part.polygon)).toBe(false);
+  }
+  disjoint(zones);
+});
+
+const AREA = Object.freeze({
+  start: 125,
+  end: 625,
+  cut: 375,
+  tip: 853,
+  park: [200, 200, 60, 60] as const,
+  power: [510, 200, 50, 50] as const,
+  inside: 300,
+  holeSide: 2,
+  half: 0.5,
+  quarter: 0.25,
+  epsilon: 1e-7,
+});
+
+it('斜边与凹口按矢量裁切，保育面和设施原样锁定，越界种子按原坐标报错', () => {
+  const doc = plain();
+  const { start, end, cut, tip } = AREA;
+  const polygon = [
+    point(start, start),
+    point(tip, start),
+    point(tip, cut),
+    point(cut, cut),
+    point(end, tip),
+    point(start, tip),
+  ];
+  doc.developmentAreas = [{ id: 'west', name: '西城', polygon }];
+  doc.plan.zones = [box('park', ...AREA.park), box('power', ...AREA.power)];
+  const seeds = [seed('city', 'office', AREA.inside, AREA.inside)];
+  const result = generateDistricts(projectSchema.parse(doc), { seeds });
+  expect(result.stats.locked).toBe(doc.plan.zones.length);
+  expect(result.zones.slice(0, result.stats.locked)).toEqual(doc.plan.zones);
+  expect(result.stats.developmentMetrics!.developedAreaKm2).toBeGreaterThan(AREA.quarter);
+  disjoint(result.zones);
+  for (const zone of result.zones.slice(result.stats.locked)) {
+    for (const [i, a] of zone.polygon.entries()) {
+      const b = zone.polygon[(i + 1) % zone.polygon.length]!;
+      const checks = [a, point((a.x + b.x) * AREA.half, (a.y + b.y) * AREA.half)];
+      for (const p of checks) {
+        const bound = cut + ((p.y - cut) * (end - cut)) / (tip - cut);
+        expect(p.x).toBeGreaterThanOrEqual(start - AREA.epsilon);
+        expect(p.y).toBeGreaterThanOrEqual(start - AREA.epsilon);
+        expect(Math.max(p.x, p.y)).toBeLessThanOrEqual(tip + AREA.epsilon);
+        if (p.y > cut + AREA.epsilon) {
+          expect(p.x).toBeLessThanOrEqual(bound + AREA.epsilon);
+        }
+      }
+    }
+  }
+  expect(() =>
+    generateDistricts(doc, {
+      seeds: [seed('outside', 'office', end - 1, end + 1)],
+    }),
+  ).toThrow(/outside.*624.*626.*开发边界/);
+  expect(generateDistricts({ ...doc, plan: result.updatedPlan }, { seeds })).toEqual(result);
+});
+
+it('开发组团取并集，边界外自然面积和范围内分项独立于全图覆盖率', () => {
+  const doc = plain();
+  const { start, cut, end, half, quarter } = AREA;
+  const west = box('office', 0, 0, cut, testMap.span);
+  const east = box('park', start, 0, cut, testMap.span);
+  doc.developmentAreas = [west, east].map(({ id, name, polygon }) => ({ id, name, polygon }));
+  doc.plan.zones = [
+    box('office', 0, 0, start, testMap.span),
+    box('park', start, 0, start, testMap.span),
+  ];
+  const report = auditPlan(doc, master);
+  expect(report.metrics.coverage?.developmentMetrics).toMatchObject({
+    buildableAreaKm2: half,
+    developedAreaKm2: start / testMap.span,
+    greenAreaKm2: start / testMap.span,
+    unassignedAreaKm2: quarter,
+    outsideDevelopmentKm2: half,
+  });
+  expect(report.findings.find((f) => f.category === 'development_gap')).toMatchObject({
+    severity: 'advisory',
+    position: point(cut, testMap.span * half),
+  });
+  expect(report.metrics.coverage!.uncoveredBuildable[0]!.center.x).toBe(end);
+  expect(projectSchema.safeParse({ ...doc, developmentAreas: [west] }).success).toBe(false);
+});
+
+it('四片开发范围围出的亚格空地在矢量化后仍为空地', () => {
+  const doc = plain();
+  const mid = testMap.span * AREA.half;
+  const side = mid - 1;
+  const bands = [
+    box('office', 0, 0, testMap.span, side),
+    box('office', 0, mid + 1, testMap.span, side),
+    box('office', 0, 0, side, testMap.span),
+    box('office', mid + 1, 0, side, testMap.span),
+  ];
+  const developmentAreas = bands.map(({ polygon }, i) => ({
+    polygon,
+    id: 'area-' + i,
+    name: '开发组团',
+  }));
+  const { zones } = generateDistricts(doc, {
+    developmentAreas,
+    seeds: [seed('town', 'office', AREA.start, AREA.start)],
+  });
+  disjoint(zones);
+  expect(zones.some((z) => pointInPolygon(point(mid, mid), z.polygon))).toBe(false);
+  const area = zones.reduce((sum, z) => sum + polygonInfo(z.polygon).area, 0);
+  expect(area).toBeCloseTo(testMap.span ** 2 - AREA.holeSide ** 2);
+});
+
+it.each(['cs1', 'cs2'] as const)('%s 取水点置于工业用地内报错，污染扩散与水流缺测另列', (game) => {
+  const doc = plain();
+  doc.plan.gameVersion = game;
+  doc.plan.landmarks = [
+    {
+      id: 'supply',
+      name: '供水',
+      kind: 'water',
+      position: point(AREA.cut, AREA.cut),
+    },
+  ];
+  doc.plan.zones = [
+    box('industrial', AREA.start, AREA.start, AREA.end, AREA.end),
+    box('sewage', AREA.end, AREA.end, AREA.start, AREA.start),
+  ];
+  const report = auditPlan(doc, master);
+  expect(report.findings.find((f) => f.category === 'water_pollution')).toMatchObject({
+    featureId: 'supply',
+    severity: 'error',
+  });
+  expect(report.unknowns.join()).toContain('水流');
+  if (game === 'cs1') {
+    expect(report.unknowns.join()).toContain('水塔');
+  } else {
+    expect(report.unknowns.join()).toContain('地下水');
+  }
+});

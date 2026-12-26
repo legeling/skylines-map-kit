@@ -1,8 +1,14 @@
+import { renderArchitecturalPlan } from './architectural-plan';
+import type { Project } from './schema';
+import type { Region } from './planning/analyze';
+import { geometryAtPhase } from './planning/phases';
+import { intersection } from './planning/probe';
 import { z } from 'zod';
 import type {
   GeoJsonOverlay,
   LandmarkKind,
   MapPlan,
+  Phase,
   Point2D,
   RoadTier,
   RoadFeature,
@@ -11,7 +17,9 @@ import type {
   ZoneFeature,
 } from '../types/planner';
 import {
-  derivePlanGeometry,
+  districtGroups,
+  districtKey,
+  districtName,
   deriveTransitPath,
   zoneFrame,
   type PlanGeometry,
@@ -27,6 +35,7 @@ import {
   elevatedShadow,
   buildSameDistrictEdgeSet,
   strokeZoneBoundary,
+  traceDistrict,
   ZONE_STYLE,
 } from './renderer';
 import { drawGeoJsonOverlay } from './renderer-overlays';
@@ -37,14 +46,18 @@ import { shade } from './terrain/shading';
 import { SAMPLE_PRESET_META } from './preset-index';
 import type { SampleKind } from './surfaces';
 
-export const posterSheetSchema = z.enum(['masterplan', 'traffic', 'industry', 'civic']);
+export const posterSheetSchema = z.enum(['masterplan', 'traffic', 'industry', 'civic', 'plan']);
 export type PosterSheet = z.infer<typeof posterSheetSchema>;
-type Sheet = PosterSheet;
+type Sheet = Exclude<PosterSheet, 'plan'>;
 type Context = CanvasRenderingContext2D;
 type Icon = LandmarkKind;
 interface Options {
+  maxPhase?: Phase;
   size: number;
-  sheet?: Sheet;
+  sheet?: PosterSheet;
+  roadsOnly?: boolean;
+  project?: Project;
+  region?: Region;
   terrainImage?: CanvasImageSource | null;
   terrainKind?: SampleKind;
   photo?: boolean;
@@ -165,11 +178,12 @@ const FOCUS = Object.freeze({
   ]),
 });
 const LAND = Object.freeze({
-  fill: 0.61,
+  fill: 0.46,
   focus: 0.72,
   context: 0.2,
   transport: 0.22,
-  foliage: 0.48,
+  foliage: 0.32,
+  thematicFoliage: 0.48,
   green: '#d0ffe8',
   forestDash: [5, 3],
   edge: 0.65,
@@ -220,7 +234,13 @@ const LAND = Object.freeze({
  * 地图占满上方正方形，图例单独向下扩展。总高度只取整一次。
  * @throws 无。调用方传入合法的输出宽度。
  */
-export function posterDimensions(size: number): { width: number; height: number } {
+export function posterDimensions(
+  size: number,
+  sheet?: PosterSheet,
+): { width: number; height: number } {
+  if (sheet === 'plan') {
+    return { width: size, height: size };
+  }
   return { width: size, height: Math.round(size * PAGE.ratio) };
 }
 
@@ -816,13 +836,13 @@ function drawParkLandscape(
   zone: ZoneFeature,
   streets: Fronts,
   reserved: Box[],
+  landscape: Point2D[],
 ): void {
-  const rand = parkRandom(zone.id);
-  const f = zoneFrame(zone.polygon);
+  const rand = parkRandom(districtKey(zone));
+  const f = zoneFrame(landscape);
   const forest = zone.category === 'forestry' || /山林|森林|防护林/.test(zone.name);
   const sports = zone.name.includes('运动');
   const water = /湿地|滨江|海滨|芦苇/.test(zone.name);
-  const { site, radius } = parkSite(zone, streets);
   let density: number = PARK.density;
   if (forest) {
     density = PARK.forestDensity;
@@ -849,6 +869,11 @@ function drawParkLandscape(
     }
   }
   ctx.restore();
+  // 林地只留自然林冠；普通公园把唯一的广场落在最大连续面内。
+  if (forest) {
+    return;
+  }
+  const { site, radius } = parkSite(zone, streets);
   ctx.translate(site.x, site.y);
   ctx.rotate(f.angle);
   const reach = Math.hypot(f.width, f.depth);
@@ -997,6 +1022,9 @@ function zoneAlpha(category: ZoneCategory, sheet: Sheet): number {
     return LAND.context;
   }
   if (category === 'park' || category === 'forestry') {
+    if (sheet !== 'masterplan') {
+      return LAND.thematicFoliage;
+    }
     return LAND.foliage;
   }
   if (sheet === 'masterplan') {
@@ -1018,13 +1046,20 @@ function districts(ctx: Context, geometry: PlanGeometry, sheet: Sheet): Box[] {
   const streets = streetFronts(geometry);
   const real = geometry.roads.some((r) => r.tier === 'local');
   const shared = buildSameDistrictEdgeSet(zones);
-  for (const zone of zones) {
+  const batches = districtGroups(zones).flatMap((parts) => {
+    const category = parts[0]!.category;
+    if (category === 'park' || category === 'forestry') {
+      return [parts];
+    }
+    return parts.map((part) => [part]);
+  });
+  for (const parts of batches) {
+    const zone = parts[0]!;
     const { category } = zone;
     const alpha = zoneAlpha(category, sheet);
     const eco = category === 'park' || category === 'forestry';
     ctx.save();
-    trace(ctx, zone.polygon);
-    ctx.closePath();
+    traceDistrict(ctx, parts, 1);
     ctx.globalAlpha = alpha;
     ctx.fillStyle = ZONE_STYLE[category].fill;
     ctx.fill();
@@ -1034,7 +1069,13 @@ function districts(ctx: Context, geometry: PlanGeometry, sheet: Sheet): Box[] {
       ctx.globalAlpha = LAND.edgeOpacity;
       airport(ctx, zone);
     } else if (eco) {
-      drawParkLandscape(ctx, zone, streets, reserved);
+      drawParkLandscape(
+        ctx,
+        zone,
+        streets,
+        reserved,
+        parts.flatMap((part) => part.polygon),
+      );
     } else if (BLOCKS[category] || zone.style) {
       if (real) {
         frontageBlocks(ctx, zone, alpha, streets);
@@ -1052,7 +1093,9 @@ function districts(ctx: Context, geometry: PlanGeometry, sheet: Sheet): Box[] {
       ctx.setLineDash(LAND.forestDash);
       ctx.strokeStyle = LAND.green;
     }
-    strokeZoneBoundary(ctx, zone, 1, false, shared);
+    for (const part of parts) {
+      strokeZoneBoundary(ctx, part, 1, shared);
+    }
     ctx.restore();
   }
   return reserved;
@@ -1682,6 +1725,23 @@ function places(plan: MapPlan, sheet: Sheet): Poi[] {
   return list;
 }
 
+const MASTER = Object.freeze({
+  facilities: new Set<Icon>([
+    'airport',
+    'port',
+    'train_station',
+    'transit_hub',
+    'civic',
+    'university',
+  ]),
+  facilityLimit: 6,
+  districtLimit: 15,
+  greenWeight: 0.45,
+  crossingRadius: 10,
+  labelHeight: 21,
+  paper: 'rgba(251,253,249,0.76)',
+  ink: '#152e40',
+});
 const LABEL = Object.freeze({
   gap: 4,
   pin: 9.4,
@@ -1945,7 +2005,7 @@ function badgeBox({ position, kind }: Poi): Box {
  * 铭牌与徽章独立绘制，四个方向都放不下时只省去名称，不丢失设施点位。
  * @throws 画布测量或绘制失败时抛出错误。
  */
-function facilityLabels(ctx: Context, items: Poi[], taken: Box[]): void {
+function facilityLabels(ctx: Context, items: Poi[], taken: Box[], limit = Infinity): void {
   font(ctx, LABEL.facilityFont, PAGE.bold);
   ctx.textAlign = 'center';
   for (const item of items) {
@@ -1970,6 +2030,9 @@ function facilityLabels(ctx: Context, items: Poi[], taken: Box[]): void {
       card(ctx, box);
       ctx.fillStyle = PAGE.white;
       ctx.fillText(text, box.x + w / 2, box.y + h / 2);
+      if (--limit === 0) {
+        return;
+      }
     }
   }
 }
@@ -1980,25 +2043,43 @@ function facilityLabels(ctx: Context, items: Poi[], taken: Box[]): void {
  */
 function districtLabels(ctx: Context, zones: ZoneFeature[], taken: Box[], sheet: Sheet): void {
   const seen = new Set<string>();
-  const ranked = zones
+  const master = sheet === 'masterplan';
+  const ranked = districtGroups(zones)
+    .flatMap((parts) => {
+      const centers = parts.map((zone) => ({ zone, ...center(zone) }));
+      const area = centers.reduce((total, part) => total + part.area, 0);
+      let score = area;
+      const kind = parts[0]!.category;
+      if (master && (kind === 'park' || kind === 'forestry')) {
+        score *= MASTER.greenWeight;
+      }
+      return centers.map(({ zone, point }) => ({ zone, area, score, point }));
+    })
     .filter(
-      (z) => !FACILITIES[z.category] && (sheet === 'masterplan' || FOCUS[sheet].has(z.category)),
+      ({ zone: z }) =>
+        !FACILITIES[z.category] && (sheet === 'masterplan' || FOCUS[sheet].has(z.category)),
     )
-    .map((zone) => ({ zone, ...center(zone) }))
-    .sort((a, b) => b.area - a.area);
+    .sort((a, b) => b.score - a.score);
   ctx.textAlign = 'center';
   for (const { zone, area, point } of ranked) {
-    if (area < LABEL.area || seen.has(zone.name)) {
+    const key = districtKey(zone);
+    if (master && seen.size >= MASTER.districtLimit) {
+      break;
+    }
+    if (area < LABEL.area || seen.has(key)) {
       continue;
     }
-    seen.add(zone.name);
     font(ctx, LABEL.title, PAGE.bold);
-    const title = fit(ctx, zone.name, LABEL.maxWidth);
+    const title = fit(ctx, districtName(zone), LABEL.maxWidth);
     const width = ctx.measureText(title).width;
     font(ctx, LABEL.subtitle);
     const text = DESCRIPTION[zone.category];
-    const w = Math.max(width, ctx.measureText(text).width) + LABEL.pad * 2,
+    let w = width + LABEL.pad * 2;
+    let h: number = MASTER.labelHeight;
+    if (!master) {
+      w = Math.max(width, ctx.measureText(text).width) + LABEL.pad * 2;
       h = LABEL.height;
+    }
     const slots = LABEL.offsets.map(([dx, dy]) => ({
       x: point.x + dx * LABEL.shift,
       y: point.y + dy * LABEL.shift,
@@ -2010,7 +2091,15 @@ function districtLabels(ctx: Context, zones: ZoneFeature[], taken: Box[], sheet:
     if (!p) {
       continue;
     }
+    seen.add(key);
     const y = p.y - h / 2;
+    if (master) {
+      card(ctx, { x: p.x - w / 2, y, w, h }, MASTER.paper);
+      font(ctx, LABEL.title, PAGE.bold);
+      ctx.fillStyle = MASTER.ink;
+      ctx.fillText(title, p.x, p.y);
+      continue;
+    }
     card(ctx, { x: p.x - w / 2, y, w, h });
     ctx.fillStyle = PAGE.ice;
     ctx.fillText(text, p.x, y + LABEL.secondLine);
@@ -2381,14 +2470,60 @@ function footer(ctx: Context, plan: MapPlan, sheet: Sheet, scale: number): void 
 }
 
 /**
+ * 给骨架交点留出视觉空间。只检查高速和主干，避免把密集街坊纳入两两求交。
+ * @throws 无。
+ */
+function reserveCrossings(geometry: PlanGeometry, taken: Box[]): void {
+  const segments = geometry.roads
+    .filter((r) => r.tier === 'arterial' || r.tier === 'highway')
+    .flatMap((road) =>
+      road.points.slice(1).map((b, i) => {
+        const a = road.points[i]!;
+        return { road, a, b, left: Math.min(a.x, b.x) };
+      }),
+    )
+    .sort((a, b) => a.left - b.left);
+  const r = MASTER.crossingRadius;
+  for (const [index, { road, a, b }] of segments.entries()) {
+    const right = Math.max(a.x, b.x);
+    for (let i = index + 1; i < segments.length; i++) {
+      const other = segments[i]!;
+      if (other.left > right) {
+        break;
+      }
+      if (other.road === road) {
+        continue;
+      }
+      const t = intersection(a, b, other.a, other.b);
+      if (t !== null) {
+        taken.push({
+          x: a.x + (b.x - a.x) * t - r,
+          y: a.y + (b.y - a.y) * t - r,
+          w: 2 * r,
+          h: 2 * r,
+        });
+      }
+    }
+  }
+}
+
+/**
  * 渲染不裁切的总规或专项海报。底图按物理像素绘制，其余图元统一使用千分图幅坐标。
  * @throws 传入无效专项、不可读取的画布或损坏的底图时抛出错误。
  */
 export function renderShowcasePoster(ctx: Context, plan: MapPlan, options: Options): void {
   const { size, terrainImage, geojsonOverlay } = options;
   const sheet = posterSheetSchema.parse(options.sheet ?? 'masterplan');
+  if (sheet === 'plan') {
+    return renderArchitecturalPlan(ctx, plan, options);
+  }
+  if (options.region) {
+    throw new Error('局部范围仅适用于建筑总规图');
+  }
   const scale = size / PAGE.side;
-  const geometry = derivePlanGeometry(plan);
+  const geometry = geometryAtPhase(plan, options.maxPhase);
+  // 标题和摘要可单独修改，不属于几何缓存键。
+  plan = { ...geometry, title: plan.title, summary: plan.summary };
   ctx.save();
   try {
     ctx.fillStyle = PAGE.navy;
@@ -2445,10 +2580,22 @@ export function renderShowcasePoster(ctx: Context, plan: MapPlan, options: Optio
       }
       badge(ctx, item.kind, item.position, radius);
     }
-    facilityLabels(ctx, hubs, taken);
+    if (sheet === 'masterplan') {
+      reserveCrossings(geometry, taken);
+      facilityLabels(
+        ctx,
+        hubs.filter((item) => MASTER.facilities.has(item.kind)),
+        taken,
+        MASTER.facilityLimit,
+      );
+    } else {
+      facilityLabels(ctx, hubs, taken);
+    }
     taken.push(...landscape);
     districtLabels(ctx, plan.zones, taken, sheet);
-    facilityLabels(ctx, local, taken);
+    if (sheet !== 'masterplan') {
+      facilityLabels(ctx, local, taken);
+    }
     ctx.restore();
     footer(ctx, plan, sheet, scale);
   } finally {

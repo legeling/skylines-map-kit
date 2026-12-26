@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -266,7 +267,17 @@ function changed(a: Uint8ClampedArray, b: Uint8ClampedArray): number {
 async function civicPoster(root: string, out: string): Promise<void> {
   const { stdout } = await promisify(execFile)(
     process.execPath,
-    [resolve('src/cli/bin.mjs'), 'render', TEST.file, '--mode', 'showcase', '--sheet', 'civic', '--out', out],
+    [
+      resolve('src/cli/bin.mjs'),
+      'render',
+      TEST.file,
+      '--mode',
+      'showcase',
+      '--sheet',
+      'civic',
+      '--out',
+      out,
+    ],
     { cwd: root },
   );
   const reply = JSON.parse(stdout);
@@ -306,7 +317,13 @@ describe('总规展板与游戏描红', () => {
     '四张实测地形展板均输出完整 PNG，专项用地与路网有实质区别',
     async () => {
       expect(posterDimensions(TEST.size)).toEqual({ width: TEST.size, height: TEST.height });
-      expect(posterSheetSchema.options).toEqual(['masterplan', 'traffic', 'industry', 'civic']);
+      expect(posterSheetSchema.options).toEqual([
+        'masterplan',
+        'traffic',
+        'industry',
+        'civic',
+        'plan',
+      ]);
       const root = await mkdtemp(join(tmpdir(), 'smp-poster-'));
       try {
         const project = newProject('cs2', '展板', pngURL(encodeHeight(GRID)), 'height', null);
@@ -316,7 +333,7 @@ describe('总规展板与游戏描红', () => {
         await writeFile(join(root, TEST.file), JSON.stringify(project));
         const files = new Files(root);
         const images: Uint8ClampedArray[] = [];
-        for (const sheet of posterSheetSchema.options) {
+        for (const sheet of posterSheetSchema.options.filter((s) => s !== 'plan')) {
           const out = sheet + '.png';
           if (sheet === 'traffic') {
             await promisify(execFile)(
@@ -891,4 +908,315 @@ describe('交通制式与设施图层', () => {
     expect(count('waterfront')).toBeLessThan(grid);
     expect(count('organic')).toBeLessThan(grid);
   });
+});
+
+it('旧图森林切片共用一张展板标签，显式分区标识允许不同面名', () => {
+  const plan = planSchema.parse(
+    JSON.parse(readFileSync('tests/planning-geometry.fixture.json', 'utf8')),
+  );
+  plan.roads = [];
+  const prefix = '南峰国家森林公园';
+  const names = [prefix + '（2）', prefix + ' (3)', prefix];
+  for (const [i, zone] of plan.zones.entries()) {
+    delete zone.districtId;
+    zone.name = names[i]!;
+    zone.category = 'forestry';
+  }
+  expect(inspectPoster(plan).names.filter((name) => name.startsWith(prefix))).toEqual([prefix]);
+  for (const [i, zone] of plan.zones.entries()) {
+    zone.districtId = 'park';
+    zone.name = prefix + String.fromCharCode('A'.charCodeAt(0) + i);
+  }
+  expect(inspectPoster(plan).names.filter((name) => name.startsWith(prefix))).toEqual([
+    prefix + 'A',
+  ]);
+});
+
+const DENSE = Object.freeze({
+  side: 5,
+  left: 50,
+  top: 100,
+  stepX: 180,
+  stepY: 166,
+  width: 166,
+  height: 151,
+  offsetX: 33,
+  offsetY: 26,
+  names: 15,
+  hubs: 6,
+  kinds: ['fire', 'school', 'civic'] as const,
+});
+
+it('总规只为核心设施标名，普通学校消防留给公服专题，片区只保留单行标题', () => {
+  const plan = blankPlan('cs2', '展板层级');
+  plan.landmarks = [];
+  for (let i = 0; i < DENSE.side ** 2; i++) {
+    const x = DENSE.left + (i % DENSE.side) * DENSE.stepX;
+    const y = DENSE.top + Math.floor(i / DENSE.side) * DENSE.stepY;
+    const right = x + DENSE.width;
+    const bottom = y + DENSE.height;
+    plan.zones.push({
+      id: 'z' + i,
+      name: '街区' + i,
+      category: 'residential_medium',
+      polygon: [
+        { x, y },
+        { x: right, y },
+        { x: right, y: bottom },
+        { x, y: bottom },
+      ],
+    });
+    plan.landmarks.push({
+      id: 'm' + i,
+      name: '设施' + i,
+      kind: DENSE.kinds[i % DENSE.kinds.length]!,
+      position: { x: x + DENSE.offsetX, y: y + DENSE.offsetY },
+    });
+  }
+  const master = inspectPoster(plan);
+  const civic = inspectPoster(plan, 'civic');
+  const districts = master.names.filter((n) => n.startsWith('街区'));
+  const facilities = master.names.filter((n) => n.startsWith('设施'));
+  expect(new Set(districts).size).toBe(DENSE.names);
+  expect(districts).toHaveLength(DENSE.names);
+  expect(facilities).toHaveLength(DENSE.hubs);
+  for (const kind of DENSE.kinds) {
+    const labels = plan.landmarks.filter((l) => l.kind === kind).map((l) => l.name);
+    if (kind === 'civic') {
+      expect(facilities.every((name) => labels.includes(name))).toBe(true);
+      continue;
+    }
+    expect(labels.some((label) => master.names.includes(label))).toBe(false);
+    expect(labels.some((label) => civic.names.includes(label))).toBe(true);
+  }
+});
+
+const PLAN_TEST = Object.freeze({
+  large: 4096,
+  region: '200,200,800,800',
+  detail: 'detail.png',
+  full: 'full.png',
+  skeleton: 'roads.png',
+});
+
+it(
+  '建筑总规支持方形高清出图与命令行按区域放大，不改变竖版展板尺寸',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'smp-plan-'));
+    try {
+      const doc = newProject('cs2', '总规', pngURL(encodeHeight(GRID)), 'height', null);
+      doc.plan = fixture();
+      doc.elevation = { minM: GRID.minM, maxM: GRID.maxM };
+      doc.landscape = { waterM: GRID.waterM };
+      await writeFile(join(root, TEST.file), JSON.stringify(doc));
+      await new Files(root).render({
+        file: TEST.file,
+        out: PLAN_TEST.full,
+        size: TEST.size,
+        mode: 'showcase',
+        sheet: 'plan',
+      });
+      await promisify(execFile)(
+        process.execPath,
+        [
+          resolve('src/cli/bin.mjs'),
+          'poster',
+          TEST.file,
+          '--sheet',
+          'plan',
+          '--region',
+          PLAN_TEST.region,
+          '--out',
+          PLAN_TEST.detail,
+        ],
+        { cwd: root },
+      );
+      await promisify(execFile)(
+        process.execPath,
+        [
+          resolve('src/cli/bin.mjs'),
+          'poster',
+          TEST.file,
+          '--sheet',
+          'plan',
+          '--roads-only',
+          '--region',
+          PLAN_TEST.region,
+          '--out',
+          PLAN_TEST.skeleton,
+        ],
+        { cwd: root },
+      );
+      const pixels: Uint8ClampedArray[] = [];
+      for (const name of [PLAN_TEST.full, PLAN_TEST.detail, PLAN_TEST.skeleton]) {
+        const image = await loadImage(await readFile(join(root, name)));
+        expect([image.width, image.height]).toEqual([TEST.size, TEST.size]);
+        const ctx = createCanvas(TEST.preview, TEST.preview).getContext('2d');
+        ctx.drawImage(image, 0, 0, TEST.preview, TEST.preview);
+        pixels.push(ctx.getImageData(0, 0, TEST.preview, TEST.preview).data);
+      }
+      expect(changed(pixels[0]!, pixels[1]!)).toBeGreaterThan(TEST.minChanges);
+      expect(changed(pixels[1]!, pixels[2]!)).toBeGreaterThan(TEST.minChanges);
+      expect(posterDimensions(PLAN_TEST.large, 'plan')).toEqual({
+        width: PLAN_TEST.large,
+        height: PLAN_TEST.large,
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  TEST.timeout,
+);
+
+const ASSET_PRINT = Object.freeze({
+  size: 768,
+  center: 500,
+  min: 100,
+  max: 900,
+  km: 2,
+  narrowOilWidth: 20,
+  textures: Object.freeze({
+    agriculture: ['#e9e4be', '#d3d29f', '#ddd3a0', '#c4cca1'],
+    forestry: ['#acc59d', '#749878'],
+    ore: ['#d9cabc', '#ad9382', '#bca99b'],
+    oil: ['#c8cecd', '#839597', '#e8e6dd'],
+  }),
+  ink: Object.freeze({
+    rail_hub: '#ac917d',
+    port: '#87999e',
+    airport: '#87999e',
+    power: '#ac917d',
+    water_supply: '#8cb7bb',
+    sewage: '#8cb7bb',
+    university: '#a49db3',
+    park: '#b9d6a5',
+  }),
+  tunnel: '#a2b1ae',
+  portal: '#627376',
+  cargo: '#87999e',
+});
+
+/**
+ * 从成图读取实色像素，兼查设施隐藏后没有名称、地块或轨道残留。
+ * @throws 画布绘制失败时透传错误。
+ */
+function architecturalPixels(
+  plan: MapPlan,
+  roadsOnly = false,
+): {
+  colors: Set<string>;
+  png: Buffer;
+} {
+  const size = ASSET_PRINT.size;
+  const canvas = createCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  renderShowcasePoster(ctx as unknown as CanvasRenderingContext2D, plan, {
+    size,
+    sheet: 'plan',
+    roadsOnly,
+  });
+  const data = ctx.getImageData(0, 0, size, size).data;
+  const colors = new Set<string>();
+  const pixels = new Uint32Array(data.buffer, data.byteOffset, data.length / TEST.channels);
+  for (const pixel of new Set(pixels)) {
+    const bytes = new Uint8Array(Uint32Array.of(pixel).buffer);
+    colors.add('#' + Buffer.from(bytes.subarray(0, TEST.alpha)).toString('hex'));
+  }
+  return { colors, png: canvas.toBuffer('image/png') };
+}
+
+it('农林矿油各有底色和纹理，切换纯道路模式后与空图逐像素一致', () => {
+  const plan = blankPlan('cs2', '产业');
+  const { km, min, max, center, textures } = ASSET_PRINT;
+  plan.mapSizeKm = km;
+  const blank = architecturalPixels(plan, true);
+  for (const [category, inks] of Object.entries(textures)) {
+    plan.zones = [
+      {
+        id: category,
+        name: category,
+        category: category as ZoneCategory,
+        polygon: [
+          { x: min, y: center },
+          { x: center, y: min },
+          { x: max, y: center },
+          { x: center, y: max },
+        ],
+      },
+    ];
+    const { colors } = architecturalPixels(plan);
+    for (const ink of inks) {
+      expect(colors.has(ink), category + ink).toBe(true);
+    }
+    expect(architecturalPixels(plan, true).png.equals(blank.png)).toBe(true);
+    if (category === 'oil') {
+      const right = min + ASSET_PRINT.narrowOilWidth;
+      plan.zones[0]!.polygon = [
+        { x: min, y: min },
+        { x: right, y: min },
+        { x: right, y: max },
+        { x: min, y: max },
+      ];
+      const narrow = architecturalPixels(plan);
+      const [ground, ...equipment] = textures.oil;
+      expect(narrow.colors.has(ground!)).toBe(true);
+      for (const color of equipment) {
+        expect(narrow.colors.has(color)).toBe(false);
+      }
+    }
+  }
+});
+
+it('建筑纯图按设施类型及货运锚点出图，纯道路模式逐像素消除非道路要素', () => {
+  const plan = blankPlan('cs2', '建筑');
+  plan.mapSizeKm = ASSET_PRINT.km;
+  const { min, max, center } = ASSET_PRINT;
+  const blank = architecturalPixels(plan, true);
+  for (const [category, color] of Object.entries(ASSET_PRINT.ink)) {
+    plan.zones = [
+      {
+        id: category,
+        name: category,
+        category: category as ZoneCategory,
+        polygon: [
+          { x: min, y: min },
+          { x: max, y: min },
+          { x: max, y: max },
+          { x: min, y: max },
+        ],
+      },
+    ];
+    expect(architecturalPixels(plan).colors.has(color), category).toBe(true);
+    expect(architecturalPixels(plan, true).png.equals(blank.png)).toBe(true);
+    if (category === 'rail_hub') {
+      plan.landmarks = [
+        {
+          id: 'freight',
+          name: '货站',
+          kind: 'freight_station',
+          position: { x: center, y: center },
+        },
+      ];
+      const cargo = architecturalPixels(plan);
+      expect(cargo.colors.has(ASSET_PRINT.cargo)).toBe(true);
+      expect(cargo.colors.has(color)).toBe(false);
+      plan.landmarks = [];
+    }
+  }
+  plan.roads = [
+    {
+      id: 'tunnel',
+      name: '山岭隧道',
+      tier: 'arterial',
+      grade: 'tunnel',
+      points: [
+        { x: min, y: center },
+        { x: max, y: center },
+      ],
+    },
+  ];
+  const skeleton = architecturalPixels(plan, true);
+  expect(skeleton.colors.has(ASSET_PRINT.tunnel)).toBe(true);
+  expect(skeleton.colors.has(ASSET_PRINT.portal)).toBe(true);
+  expect(skeleton.png.equals(blank.png)).toBe(false);
 });

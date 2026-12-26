@@ -798,3 +798,45 @@ export function zoneFrame(points: Point2D[]): ZoneFrame {
     depth: bottom - top,
   };
 }
+
+/**
+ * 兼容旧版分片的中英文括号序号，保留名称中有语义的空格。
+ * @throws 无。
+ */
+export function districtName(zone: ZoneFeature): string {
+  return zone.name
+    .replace(/\s*[（(]\s*\d+\s*[）)]\s*$/u, '')
+    .trim()
+    .replace(/\s+/gu, ' ');
+}
+
+/**
+ * 显式标识优先。旧图按类别和规范名归组，避免同名异类地块误消边。
+ * @throws 无。
+ */
+export function districtKey(zone: ZoneFeature): string {
+  if (zone.districtId) {
+    return 'id:' + zone.districtId;
+  }
+  return zone.category + ':' + districtName(zone);
+}
+
+/**
+ * 按面积降序排列同一片区的面，便于景观选址及单标签排版。
+ * @throws 无。
+ */
+export function districtGroups<T extends ZoneFeature>(zones: T[]): T[][] {
+  const groups = new Map<string, T[]>();
+  for (const zone of zones) {
+    const key = districtKey(zone);
+    const group = groups.get(key) ?? [];
+    group.push(zone);
+    groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    group.sort(
+      (a, b) => Math.abs(signedAreaTwice(b.polygon)) - Math.abs(signedAreaTwice(a.polygon)),
+    );
+  }
+  return [...groups.values()];
+}

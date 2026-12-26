@@ -41,6 +41,8 @@ interface State {
   Transit: boolean
   Notes: boolean
   ShowCalibration: boolean
+  hasPhasing: boolean
+  visiblePhase: number
   Level: string
   Opacity: number
   Local: Entry[]
@@ -76,6 +78,7 @@ const ACTION = Object.freeze({
   import: 'Import',
   maps: 'ToggleMaps',
   overlay: 'ShowOverlay',
+  phase: 'visiblePhase',
   opacity: 'Opacity'
 })
 const OPACITY = Object.freeze({
@@ -88,6 +91,12 @@ const PRESETS = Object.freeze([
   ['PresetHighways', '只看高速', 'Highways'],
   ['PresetRoadsAndZones', '道路+分区', 'Roads + zones'],
   ['PresetTransit', '只看公交', 'Transit']
+] as const)
+const PHASES = Object.freeze([
+  [1, '一期起步', 'P1 Start'],
+  [2, '至二期', 'P1–2'],
+  [3, '至三期', 'P1–3'],
+  [0, '全部', 'All']
 ] as const)
 const LEVELS = Object.freeze([
   ['All', 'LevelAll', '全层', 'All levels'],
@@ -294,6 +303,10 @@ function Controls({ state }: { state: State }) {
         {LEVELS.map(([level, key, zh, en]) => <button key={key} className={active(level === state.Level)}
           onClick={() => send(key)}>{t(zh, en)}</button>)}
       </div>
+      {state.hasPhasing && <div className="smp-row smp-equal">
+        {PHASES.map(([phase, zh, en]) => <button key={phase} className={active(phase === state.visiblePhase)}
+          onClick={() => send(ACTION.phase, String(phase))}>{t(zh, en)}</button>)}
+      </div>}
       <div className="smp-layers">
         {LAYERS.map(([key, zh, en]) => <button key={key} className={active(state[key])} onClick={() => send(key)}>
           <div className="smp-dot" />{t(zh, en)}

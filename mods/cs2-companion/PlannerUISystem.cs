@@ -9,6 +9,8 @@ namespace SkylinesMapPlanner.CS2
     /// <summary>通过游戏原生绑定连接左上角按钮、浮窗和已有设置。系统销毁时由基类注销绑定。</summary>
     public partial class PlannerUISystem : UISystemBase
     {
+        internal const string PhaseKey = "visiblePhase";
+        private const string PhasingKey = "hasPhasing";
         private const string StateKey = "state";
         private const string OpenKey = "open";
         private const string ToggleKey = "togglePanel";
@@ -82,7 +84,8 @@ namespace SkylinesMapPlanner.CS2
         /// <summary>原生序列化直接读取同一份会话，不把测绘数据或几何数组传给浏览器。</summary>
         private sealed class PanelState : IJsonWritable
         {
-            private const string TypeName = "SkylinesMapPlanner.PanelState";
+            // 原生缓存按类型名识别字段布局，避免热重载时复用没有分期字段的旧结构。
+            private const string TypeName = "SkylinesMapPlanner.PhasedPanelState";
             private const string EntryTypeName = "SkylinesMapPlanner.Entry";
             private const string Ready = "Ready";
             private const string Chinese = "Chinese";
@@ -131,6 +134,8 @@ namespace SkylinesMapPlanner.CS2
                 bool showCalibration = false;
                 bool showAllMaps = false;
                 bool onlineBusy = false;
+                int visiblePhase = MapPlan.AllPhases;
+                bool hasPhasing = false;
                 string level = DefaultLevel;
                 int opacity = (int)Math.Round(LayerVisibility.DefaultOpacity * CompanionSettings.Percent);
                 string status = "";
@@ -142,6 +147,8 @@ namespace SkylinesMapPlanner.CS2
 
                 if (ready)
                 {
+                    visiblePhase = session.VisiblePhase;
+                    hasPhasing = session.HasPhasing;
                     exportPending = settings.ExportPending;
                     showOverlay = settings.ShowOverlay;
                     zones = settings.Zones;
@@ -186,6 +193,9 @@ namespace SkylinesMapPlanner.CS2
                 Flag(writer, nameof(PlanSession.ShowAllMaps), showAllMaps);
                 Flag(writer, nameof(PlanSession.OnlineBusy), onlineBusy);
                 Text(writer, Level, level);
+                Flag(writer, PhasingKey, hasPhasing);
+                writer.PropertyName(PhaseKey);
+                writer.Write(visiblePhase);
                 writer.PropertyName(nameof(CompanionSettings.Opacity));
                 writer.Write(opacity);
                 Text(writer, nameof(PlanSession.Status), status);

@@ -1,37 +1,40 @@
 ---
 name: cs2-map-planner
-version: 1.0.1
-description: "为《都市：天际线 II》（Cities: Skylines II，CS2）玩家勘测 .cok、Carto、高度图或地图包，规划 529 格图幅上的城市。适用于风向资源分析、原生弧线与立交、公交慢行、商住混合、停车换乘和桥港设计，交付可编辑工程、分层描红图与分期施工方案。"
+version: 1.0.6
+description: "为《都市：天际线 II》（Cities: Skylines II，CS2）玩家提供完整的城市规划与城市设计工作流：勘测 .cok、Carto、高度图或地图包，在 529 格图幅上结合真实风向羽流、地下水保护、沃土矿油渔场热区、原生商住混合、停车系统、道路管网加高压变电与桥港净空，按区域、城市、街道三种尺度完成 1:1 总规，交付可编辑工程、高清建筑纯图、总规展板、分层描红图与分期施工方案。"
 metadata:
   requires:
     bins: ["smp"]
   cliHelp: "smp --help"
 ---
 
-# CS2 城市总体规划
+# CS2 二代 城市规划与设计
 
-**引擎提供完整能力，规划按玩家需求精选。** 先定本局要解决的出行、就业、居住和景观问题，再按地形、游戏代际、DLC / Mod、预算和玩法决定采用哪些要素。8 类立交、9 种交通制式、25 类设施都是可选工具。每个选项要有服务对象、落位依据和启用条件，不以用齐种类、图标数量或线路数量验收。
+> 从地图上找出最适合城市起步的地方。看看高速从哪里进入，铁路沿哪片平原穿过，河流在哪里转弯，哪一侧的山脚适合建住宅，哪一片岸线适合建港口。让主城沿着宽阔的平原和河谷展开，让车站、商业街和公共广场成为居民日常活动的中心。沿着主干道向外走，抵达副中心、大学、产业园和临港新区，再往郊外是成片的农田、林场、乡镇、湖滨公园和山间景区。规划时既看见整座城市的轮廓，也看见居民每天走过的街道。孩子怎样走到学校，消防车怎样开进社区，货车怎样从工厂驶向港口，游客怎样从车站抵达海边，这些具体的出行需求共同决定道路和街坊的位置。
 
-完整总规要同时给出起步区施工详图、终局全景和第 1–4 期扩展路线。玩家只要求局部改造或专项时，保留其余规划，集中解决指定问题。全程通过 `smp` CLI（仓库内可用 `pnpm smp`）执行勘测、生成、体检和出图，所有输出均写为新文件，保留原始工程、底图与既有要素。
+每一份规划都要同时成立在三种尺度上：**区域尺度**（山水格局、主城、农林矿油工业、港口与景区各自得其所）、**城市尺度**（高速、连续主干道网、中心、车站与门户全程等级清晰）和**街道尺度**（街坊进深、步行可达、停车分流、应急通道与岸线过渡自然服帖）。
+
+完整总规同时交付两层视角：**区域与设施层**（终局总规展板、综合交通专题图）与**道路与街坊肌理层**（4096 px 纯建筑规划大图、纯道路骨架图、重点片区放大图、一期起步施工详图），以及 1–4 期施工方案与游戏 Mod 直读文件。局部改造或专项任务保留其余既有规划，集中解决指定问题。全程通过 `smp` CLI（仓库内可用 `pnpm smp`）执行，所有输出另存新文件，保留原始底图与既有要素。
 
 ## 输出语言规则（Language Matching）
 
 - **默认跟随用户当前对话使用的主要语言**：
-  - 用户用**中文**提问或指令时：规划 `title`、`summary`、所有分区名、道路名、立交名、地标/设施名、线路名、图面标注、展板文字与分期建设方案书均使用**简体中文**。
-  - 用户用**英文**提问或指令时（含从英文版官网或英文版游戏 Mod 复制的英文提示词）：上述所有规划字段、图面标注、展板说明与建设方案书均使用**自然地道的英文**（不混杂中文地名或中文备注）。
-  - 若用户显式要求特定语言（如「请用英文出图」或 "write in Chinese"），严格按用户指定语言执行。
+  - 用户用**中文**提问或下达指令时，`title`、`summary`、所有分区名、道路名、立交名、设施名、线路名、图面标注、展板文字与分期建设方案书均使用自然地道的简体中文。
+  - 用户用**英文**提问或下达指令时（包含从英文版官网或英文版游戏 Mod 复制的提示词），上述全部规划字段、图面标注、展板文字与建设方案书均使用自然地道的英文。
+  - 用户显式指定语言时，按指定语言执行。
 
-## 按任务查阅
+## 参考手册分工
 
-- [地图尺度、用地核算与设施组团](references/scales-and-mechanics.md)给出529 格购地、真实风向和桥港选址、分区字段、25 类设施与六种组团配方。
-- [道路、立交与公共交通](references/road-and-transit.md)列出曲线与路权、8 类立交的实测样例尺寸、9 种制式与停车和航道复核。
-- [玩法选择、分期施工与地形改造](references/playstyles-and-terraforming.md)提供五种流派、开荒与沙盒差异、改地检查和方案书模板。
+- [城市设计与街坊组织](references/urban-design.md)：区域、城市、街道三尺度设计方法，开发边界，主干道连续成网，平原、滨水、山地街坊过渡，公共服务体系，一期生长与三图审图法。
+- [地图尺度、游戏机制与设施组团](references/scales-and-mechanics.md)：CS2 `14.336 km` / 529 格图幅与 441 格额度、`6u = 48 m` 划区模数、风向羽流、地下水、资源热区、商住混合、停车、高压变电、资产及升级模块占地与六种设施组团。
+- [道路、立交与公共交通](references/road-and-transit.md)：四级道路与车道配置、交织与停车分流、8 类米制立交、跨航道净空与 9 种轨交慢行。
+- [玩法流派、分期生长与地形改造](references/playstyles-and-terraforming.md)：五种玩法流派、1–4 期开荒与沙盒购地顺序、改地复核与方案书模板。
 
-## 0. 环境检测与自动安装 `smp` CLI
+---
 
-开始规划前先检查 `smp` 是否可用（在工具仓内可直接用 `pnpm smp`）。如果本机尚未安装 `smp`，由 Agent 按以下顺序自动安装，装完运行 `smp --help` 确认通过后再继续：
+## 0. 环境准备与任务边界
 
-1. **优先安装免环境独立二进制（无需安装 Node.js）**：
+1. **检查或安装 `smp` CLI**（仓库内直接用 `pnpm smp`，缺失时优先安装免 Node 独立二进制，装完运行 `smp --help` 确认可用）：
    - macOS（Apple Silicon）/ Linux（x64）：
      ```sh
      curl -fsSL https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install.sh | sh
@@ -40,165 +43,149 @@ metadata:
      ```powershell
      irm https://raw.githubusercontent.com/legeling/skylines-map-kit/main/scripts/install.ps1 | iex
      ```
-2. **备用（本机已有 Node.js 22+ 时）**：
+   - 备用（本机已有 Node.js 22+）：`pnpm add -g github:legeling/skylines-map-kit`
+2. **核对工程输入与本局边界**：
+   - 运行 `smp schema` 查看最新字段结构。修改既有工程时用 `smp patch <file> --ops ops.json --out edited.json` 另存副本，完整保留底图与外围数据。
+   - 用 `smp discover` 查找本机地图。使用原生 `.cok` 时，先运行 `smp import-cok "/path/to/Map.cok" --out base.json` 解包，再运行 `smp extract-native-roads base.json --out native-base.json` 提取既有双幅高速、桥梁、铁路、航道与外部接口（地图 ZIP 用 `smp map-import` 恢复，`map-bundle` 用 `smp unpack` 解包）。
+   - 确认开荒或无限资金、玩法流派、改地策略（默认 `conservative` 顺地形）与扩展包（如 `Bridges & Ports`），按本局实际可用资产选配工程。
+
+---
+
+## 1. 核定 CS2 游戏底层条件并勘测场地
+
+1. **先锁定 CS2 的真实边界与仿真条件**：
+   - **图幅与购地**：CS2 标准规划图幅为 `14.336 × 14.336 km`，共 `23×23 = 529` 格，每格边长约 `623.3 m`。原版通常可解锁 441 格，读取 `tiles.startTiles`、`tiles.startRegion`（外包框，实际施工以 `startTiles` 为准）与 `tiles.vanillaLimit`，按本局实际解锁地块安排施工。
+   - **划区模数**：街坊按 `8 m` 小格组织，常规单侧划区进深为 `6u = 48 m`。两条 `16 m` 宽普通道路之间安排双侧满深建筑时，以 `112 m` 中心距作为起算值，站前高密街区、排屋社区、低密住宅与工业场地按各自需求调整街距。
+   - **真实风向、地下水与资源热区**：勘测主导风向和局部风场，沿着污染物随风传播的方向检查住宅、学校、大学和商住街区，把重工业、矿油加工、污染电厂和垃圾焚烧安排在对居民影响较小的下风向地段。地下水泵站布置在清洁含水区域，核对补给能力与周边土地污染。河流上游取水、下游排污并保护渔业水域。分别核查 `fertile`、`ore`、`oil`、`fish` 热区与林木分布。
+   - **管网、供电、密度梯度与停车**：普通城市道路自带供水、污水和低压电网，跨高速、跨岛和远郊设施逐段核查管线连接，按用电负荷安排高压输电、变电站与外部供电。在城市中心、车站和主要商业街安排高密住宅、办公和原生 `mixed_use` 商住混合，沿集散街向外过渡到中密排屋和低密社区。按实际需求配套路边停车、停车场、停车楼与外围 P+R 换乘，分别组织过境、落客、配送和寻找停车位的车流。
+   - **桥港与资产升级空间**：港口根据航道、水深、岸线和后场运输条件选址。公路与铁路跨越 `navigation` 航道时，按通航条件选择高架桥、适用的开合桥或隧道并核对净高、接坡与桥头交织。医院、学校、警消、火车站和港口按真实尺寸布置，为本局可用升级模块留出连续空间。
+2. **勘测并亲自看图**：
+   - 运行 `smp analyze-map` 读取地形坡度、水系、航道、原生高速、铁路、风场、资源和未知项，再用 `smp render-review --view survey --wind --resource all` 出图并亲自看图，按 `0–1000` 坐标对齐实测地形。关键跨水点、山口和站场用 `smp probe-map` 实测高程和坡度，缺少实测依据的项目明确记为未知。
+
+---
+
+## 2. 区域尺度：安排全图多层次空间与开发边界
+
+从全图观察平原、河谷、山地、海岸、岛屿、风向和资源分布，沿着真实地形逐片判断最适合的用途，让整张地图每一类土地都有清晰的规划价值：
+
+1. **连片主城与功能组团**：最宽阔、交通条件最好的平地与湾岸用来建设连续主城。城市中心围绕车站、商业街和市民广场展开，高密商住和办公楼集中在交通便利地段，向外平稳过渡到中低密社区、学校、公园和岛城/岸线副中心。根据中心联系、人口就业、地形与基础设施，在 `Project.developmentAreas` 中沿着真实海岸线、河湾曲率、山脚坡折和原生高速划出清晰的城市开发边界。
+2. **农林矿油与特色休闲带**：在肥沃平地划出连片农田，结合植被资料与林木分布安排林场。矿区、油田和渔港围绕实测热区组织采场、井场、渔业码头、仓储和加工设施。下风向工业园贴近高速、货运铁路或港口，货车出厂经过园区货运道路就能直达对外通道。海岸、海湾、河口和山脚按各自游憩价值分别安排沙滩、游艇码头、滨海商住街、湿地公园、环湖步道与山林景区。
+3. **永久自然山水**：让陡峭山脊（> 15%）、核心湿地、水源保护地、河道和连续林带贯穿整个区域，城市从自然空间之间展开，每个组团边界清楚，又能沿着道路、跨海大桥、铁路和绿道彼此连通。
+4. **先锁定刚性大型设施用地**：在 `zones[]` 为本局选定的 `port`（贴航道、留深水港池）、`airport`（平地与起降净空）、`rail_hub`（贴原生铁路直段）、`university`（上风向安静区）以及市政生命线 `power`、`water_supply`、`sewage` 按[尺度手册](references/scales-and-mechanics.md)的原版真实格数及升级模块空间留足场地和进出场道路。
+
+---
+
+## 3. 城市尺度：组织连续成网的交通与市政骨架
+
+1. **让主干道真正连成全城骨架**：
+   - 先在地图上标出原生高速立交、主城中心、副中心、铁路车站、港口、机场和各片区主要出入口，顺着这些地点之间的出行方向画出贯穿全城的主干路网。
+   - 沿一条主干道（通常 4–6 车道）从起点向前走，它会经过一系列清楚的交叉口，穿过商业中心和住宅片区，继续通向下一条主干道、另一座城市中心，或抵达港口、机场、车站和大学的主要入口。经过桥梁、高架、隧道或不同建设阶段时，主线沿原来的方向连续延伸，各段在同一个接点顺畅衔接。
+   - 平原上的东西向和南北向主干道彼此相交形成连续大街坊。滨海与岛屿城市按岸线用途布置顺岸主干道，再由跨海大桥和纵向主干道连接内陆中心和高速立交。山谷段沿谷底展开主干道，在宽阔台地分出通向社区的集散街。
+   - **骨架走查**：完成骨架后，从每座立交出发沿主干道分别走到主城中心、各个副中心和重要门户，核对沿途道路等级、桥头接线和交叉口。两条主干道处在同一条交通走廊上时，让中间连接段延续主线的方向和交通职能。
+2. **按真实需求配置集散道与立交**：
+   - 社区集散道（`collector`）默认采用 **2 车道**，把居民平稳送往住宅街、学校、商店和公园。公交/电车走廊、跨铁主桥、工业货运道路和承担较大跨片区车流的集散道按实际需要拓宽为 4 车道。
+   - 道路线形服从走廊本身：平原主轴与工业回路顺直配 `curve: "fillet"`，顺岸、顺谷、盘山与环城走廊用连续单个 `RoadFeature` 配 `curve: "spline"`。桥隧（`elevated` / `tunnel`）按竖向分段共端点，接坡顺滑，异层互不平交。
+   - 立交按真实道路臂数选型（`trumpet`、`parclo`、`diamond`、`stack`、`turbine`、`y_stack`、`roundabout`），参考二代 10 m 层差按空间与纵坡选 `compact`、`standard` 或 `loose`，核对弯道半径（≥ 30 m）、纵坡（≤ 8%）与下匝道交织长度。
+3. **客货分流与多式联运**：
+   - 繁忙区段将 `train`（客运）和 `freight_rail`（货运）分别组织进站、待避和通过线路。按本局客流和预算选配 `bus`、`metro`（默认 `grade: "tunnel"`）、`tram`、`ferry`、`bike_route` 等制式，结合 P+R 停车换乘减轻中心拥堵。
+
+---
+
+## 4. 街道尺度：生成连续街坊并落实用地与公共服务
+
+按[城市设计手册](references/urban-design.md)将开发边界内的可建用地划分为连续地形单元，先成连续街坊，再细化功能用地：
+
+1. **平原、水岸、山麓与弯直交界的自然组织**：
+   - 同一片平原先确定一条主街方向，平行街和横向街沿这个方向穿过住宅、商住混合、商业和办公街坊（`grid`）。
+   - 城市接近海岸与河湾时，沿岸留出连续公共空间，按岸段用途分别布置滨海大道、步道、公园或港口。靠近水岸的最后几排街坊逐渐顺岸调整方向，向内陆平稳接回主城街网（`waterfront`）。
+   - 坡度适宜、台地宽度足够成片且道路纵坡可控在 8% 以内的山麓社区，沿真实等高线展开缓弯街道和林缘回转场（`organic`）。大学城等独立院落园区使用 `campus`。
+   - 笔直街道遇到弯曲主干道时，先量出两者间的剩余宽度。空间足以形成街坊时调整最后几排街距，主干道需要控制路口时在内侧安排连续服务街，剩余楔形空间做成街角广场、小公园或亲水步行入口。
+2. **用工具生成连续街网并赋值**：
+   - 运行 `smp generate-districts`（传入开发边界 `developmentAreas` 与种子，同一逻辑片区保持共同 `districtId` 与主名）与 `smp generate-streets`，生成满足实体路幅净距的连续街坊网。
+   - 为各街坊确定 `category`、`phase: 1 | 2 | 3 | 4`、`targetPopulation` 与 `targetJobs`（`mixed_use` 同步核算底商岗位与楼上常住人口，避免重复计数）。
+3. **沿着居民日常路线布置公共服务与地标**：
+   - 逐项核对**消防、医疗、警务、教育、水电环卫、社区生活、公共交通、产业服务与景区服务**九大体系：小学靠近住宅与安全过街点，消防站和警局沿能够快速驶向多个社区的集散道路布置，跨海、跨河、工业园和港口分别核查应急车辆实际可达路线。
+   - 在 `landmarks[]` 标出每座设施的真实入口、所属 `cluster` 组团和启用 `phase`，并交代站前广场、停车楼、步行换乘与周边街坊的联系。
+
+---
+
+## 5. 城市生长时序（1–4 期）
+
+所有道路、立交、分区、轨交和设施统一用结构化字段 `phase: 1 | 2 | 3 | 4` 标注：
+
+- **第 1 期（起步格与生长原点）**：严格落在 `tiles.startTiles` 内，从原生高速出口引出第一条入城主街，在平地接上一条集散街，围合首批能够沿街建设的上风向住宅、商业和就业街坊，核实道路附带管网、高压外接、上游取水下游排污与早期服务。主街朝向未来城市中心，集散街沿购地走廊向两侧延伸，沿水或临山一侧留出公园与步道。
+- **第 2 期（沿走廊购地成网）**：列出新增格与购地理由，沿已有街道扩展住宅、商住混合、学校和首条公交/BRT，核查停车回堵。
+- **第 3 期（主城、副中心与轨交）**：根据客流建设副中心、地铁/电车/客铁、跨海通道与外围 P+R，核实港口航道与桥下净高。
+- **第 4 期（终局完善）**：在购地额度内完善远郊农林矿油组团、区域交通和大型门户设施。
+- 每一期单独打开施工图检查：当期居民如何通勤、企业如何出货、应急与市政服务如何抵达每个社区。
+
+---
+
+## 6. 工程检验、三图审图与双层交付
+
+### 1. 工程体检与设计复核
+运行 `smp validate` 与 `smp audit-plan --mode masterplan --terraforming conservative`：
+- 先清零 `summary.errors` 中的全部工程错误（格式、重复 ID、泡水、超坡、实体路幅重叠、真实断连、跨层错误、当期依赖缺失、资产尺寸放不下、原生高速偏差、跨航道未架桥或入隧）。
+- 认真查看每一条 `warnings`、`advisories`（包括 `arterial_downgrade` 主干道中途降级提示、沿街利用提示与边缘残地提示）和 `unknowns`：能通过理顺主干延续、优化街坊或调整开发边界改善的直接修正，缺测的风场、水文与污染条件如实列出待游戏内复核。
+
+### 2. 三图逐级审图（亲自看图返修）
+1. **纯道路骨架图**：`smp poster planned.json --sheet plan --roads-only --size 2048 --out roads-only.png`——检验区域轮廓、主干道连续性与街坊秩序。
+2. **建筑纯规划大图与局部放大**：`smp poster planned.json --sheet plan --size 4096 --out architectural-plan.png` 与重点片区 `--region x1,y1,x2,y2 --size 2048`——核查街坊进深、弯直收口、农林矿油纹理、车站/港口/公园空间与隧道洞口。
+3. **总规展板与一期工程复核图**：`smp render --mode showcase --sheet masterplan`、`--sheet traffic` 以及 `smp render-review --view crop --phase 1 --wind --resource all --region ...`——核对全图功能色块、风向羽流、消防/医院/学校/停车/轨交地标覆盖、立交转向与起步格边界。
+
+### 3. 双层可视化交付清单
+最终汇报在正文或展示型 Artifact 中直接呈现两层高清图，并列出完整绝对路径：
+- **区域与设施层**：
+  1. **终局规划全景展板**：`smp render planned.json --mode showcase --sheet masterplan --out <地图目录>/masterplan-overview.png`
+  2. **综合交通专题图**：`smp render planned.json --mode showcase --sheet traffic --out <地图目录>/traffic-overview.png`
+- **道路与街坊肌理层**：
+  3. **整城 4096 px 纯建筑规划大图**：`smp poster planned.json --sheet plan --size 4096 --out <地图目录>/architectural-plan.png`（配合重点片区 2048 px 放大图与纯道路骨架图）
+  4. **一期起步区施工详图**：`smp render-review planned.json --view crop --phase 1 --region <x1,y1,x2,y2> --size 2048 --out <地图目录>/starter-detail.png`
+
+同步交付可编辑工程 `project.json`、轻量分享 `plan.json`、游戏 Mod 直读 `*.smp.json`（`smp send-to-game planned.json`）、`overlay-bundle.json`、对位校准图 `cs2-calibration.png` 与分期城市建设方案书。
+
+### 4. 交付后互动与一键分享到官网
+完成展示后主动与玩家沟通：
+1. 询问满意度，并结合这张地图的真实地形与风向给出 2–3 个有差异化的深化方向（如强化 TOD 轨交与电车、扩展农林矿油产业链与海岸景区、优化开荒购地节奏），按玩家意愿通过 `smp patch` 快速迭代。
+2. 询问是否一键分享到天际线规划器官网（`https://skylines.lingxiaotian.com`），生成 3D 互动白模链接并供游戏内 Mod 搜索加载（私有保存可加 `--draft`）。
+3. 玩家同意分享时，先执行 `smp whoami` 检查登录状态，未登录则用 `smp login`（无图形终端用 `smp login --no-browser`），确认标题和简介后运行：
    ```sh
-   pnpm add -g github:legeling/skylines-map-kit
-   # 或 npm install -g github:legeling/skylines-map-kit
+   smp publish <地图目录>/<slug>.smp.json --title "<方案标题>" --summary "<一句话规划思路>"
    ```
+   将返回的官网 3D 展示链接发给玩家。
 
-## 1. 核对输入和施工边界
+### 官方资源与统一工作目录
 
-1. 运行 `smp schema` 查看最新 Schema，或用 `smp prompt --game cs2` 获取规划规范。各数组的 `id` 全局唯一。修改已有工程时用 `smp patch <file> --ops ops.json --out edited.json` 另存副本，保留 `plan` 之外的数据。区分规划器能表达的能力与玩家本局可施工的资产。
-2. 用 `smp discover` 查找玩家指定的地图。原生 `.cok` 用 `smp import-cok "/path/to/Map.cok" --out base.json` 解包，核对高程、水域、风场、资源与外接。也可读工作台导出的 Carto 或高度图工程。没有真图时才用 `smp catalog` / `smp template` 示范，并标明缺失数据。地图 ZIP 用 `smp map-import` 恢复，`map-bundle` 用 `smp unpack`，回传的 `overlay-bundle` 应匹配原底图。
-3. 标准图幅 14.336 km × 14.336 km，共 23 × 23 = 529 格。读 `tiles.startTiles`、`tiles.startRegion` 和 `tiles.vanillaLimit`，原版通常以 441 格为额度。外包框用于放大复核，逐格买地以真实清单为准。默认做全图可建区远景，单列需额外解锁的项目。玩家指定范围时严格收敛，缺起始格数据时标注待核。
-4. 记录开荒或无限资金、流派、启用内容与改地策略。涉及桥港时核对 Bridges & Ports。单轨、缆车等仅在本局能实现且有需求时选用。不默认玩家已装齐资产。
-
-## 2. 勘测、看图并确定选址
-
-- 用 `smp analyze-map` 读取 `landSummary`、`sectors`、`existingNetwork`、`tiles` 和 `unknowns`。用 `smp render-review --view survey` 出图并直接看图，按 0–1000 坐标对齐平地、坡面、水体、已有道路、铁路、航道和外部接口。用 `smp probe-map` 测关键点、线路和用地。没有实测依据的项目标为未知。
-- CS2 有数据时叠加 `--wind --resource all`，按需分看 `oil`、`ore`、`fertile`、`fish`。沿真实风向检查局部污染扩散，重工和污染发电置于住宅、商住混合与大学的下风向，避开地下水取水区。
-- 资源勘测完整披露，开发按需精选。选择 `oil`、`ore`、`agriculture` 时对准对应热区，`forestry` 另查林地，排污避开渔场上游。玩家不做重工时优先发展商办、科教与滨水住区。
-- 从起点画出第一条接入路、首批街坊、就业与服务位置、水电排污接法、后期拓宽和换乘预留。普通城市道路自带水管与低压电网，核实断点、高压外接和上游取水、下游排污。
-
-## 3. 先定城市造型与路网骨架，再落大型设施
-
-游戏里的建筑都是沿着道路两侧长出来的，**路网怎么走，城市的造型和天际线就怎么长**。动笔前先顺着底图山水想清楚整体构图——核心区用中轴线、广场或规整街廓立住秩序，海湾、河岸与湖畔顺着岸线拉出流畅的滨水弧线，山坡和低密住区用舒展的弯道和组团环路贴合地形，再借公园绿带把不同片区自然衔接到一起，让整座城市既有造型感，沿街又能规整建房。
-
-- **先锁原生路网，再搭四级体系**：导入 `.cok` 等真实底图时，先用 `smp extract-native-roads base.json --out native-base.json` 提取游戏原版双幅高速中心线、跨海桥、铁路和外部连接作为锁定基准，新路与立交从原版线位精准接出，不另画近似高速。在 `roads[]` 规划 `highway`、`arterial`、`collector` 与 `local`；街坊按真实 `6u`（48 m）进深以 `112–128 m` 间距密铺，避免购地区块内大片留空。
-- **线形流畅、路口舒展**：高速、环城快线、滨水景观大道、盘山道和风景绿道用 `curve: "spline"`，顺地形柔和布点；核心街区和立交短直入段用 `curve: "fillet"`。路口交汇尽量保持接近直角或舒展夹角，少出现尖角碎地和急弯死角，这样游戏里沿路两侧的建筑网格才能规整落地。
-- **立交与跨线衔接**：地面道路只在立交节点接入高速；跨高速而不互通的主干道标为 `grade: "elevated"` 或 `"tunnel"` 利落跨越；车站和公交枢纽都贴靠城市道路布置。
-
-- `grade: "ground" | "elevated" | "tunnel"` 分别表达地面、高架或跨海大桥、老城穿心地下高速或穿山隧道。变层分段、共端点、留接坡，异层交叉不接路口。
-- `oneway` 用于工业回环和单行配对，沿点序行驶。`busLane` 预留公交或 BRT 专用道，`bikeLane` 标随路自行车道，`pedestrian` 标无车步行商业街，`scenic` 标观海或山麓风景绿道。均为布尔值，按实际路权填写。
-- 多车道仍需足够交织长度。地铁站、CBD 和机场分开停车、落客与直行车流。跨 `navigation` 航道时在 `note` 说明通航净高依据或开合桥方案。
-
-选择 **InterchangeNode.kind** 时先数真实道路臂，再把 `position` 落在共用锚点，并按空间与坡度选择 `size`（`compact` / `standard` / `loose`）。三向用 `trumpet` 喇叭或大流量 `y_stack` 定向 Y 形全互通。四向高速按交织、空间与高差选 `cloverleaf` 苜蓿叶、`stack` 四层叠层或 `turbine` 高吞吐涡轮。高速接城市主干道优先比较四臂 `parclo` 半苜蓿叶和 `diamond` 菱形，DDI 在 `note` 写明换侧方案。中低流量三或四臂可选 `roundabout` 环岛立交。按交通手册复核匝道外缘、最小半径（≥ 30 m）与纵坡（≤ 8%），不能只放节点图标。
-
-按本局需要先在 `zones` 圈定 `airport`、`port`、`rail_hub`、`university` 和市政 `power`、`water_supply`、`sewage`。机场查平地和净空，深水港查港池与航道，大学城靠科研办公与安静住区。只为选定项目锁地。完整总规须用分区交代供电、供水和排污，设施点不能替代用地。
-
-## 4. 组织多级商业网并核算用地
-
-终局目标范围的可建平地须满足两项硬标准，**城市建设用地 65%–75%，公园生态 20%–30%**。保护陡坡山岭，平地绿地集中于中央市民公园、连续滨水绿带和污染隔离带。核查剩余每片平地的用途，严禁大片闲置或用泛绿地填空。
-
-主城 CBD 承担全市商业办公，副中心或高铁 TOD 分担就业。有机场或港口时发展临空或港口商业城。社区商业沿住区步行路径布置，按各层级人口和岗位校核容量。CS2 用 `residential_low`、`residential_medium`、`residential_high` 形成密度梯度。车站周边布置 `commercial` 和 `office`，社区沿街用 `mixed_use` 实现楼下商业、楼上住宅，并核实停车与步行换乘。
-
-1. 实测高程与水域依据齐全时，用 `smp generate-districts` 生成共边分区。`seeds` 写 `id`、`name`、`category`、`x`、`y`，可加 `weight` 和 `note`；外围分区顺地形坡度、水岸和道路自然收口，避免靠圆形 `maxRadius` 切出不自然的半圆弧，高速外侧无路山坡放置公园绿地或自然留林。默认保留上述大型设施及市政面，其他需保留的已有面用 `lockedIds` 指定。缺测时手绘概念分区并注明待核。
-2. 在生成后的 **ZoneFeature** 上结合地形和片区气质搭配 `style`，让城市肌理富于变化而不单调：
-   - `grid`：适合 CBD、核心商业街与高密主城，呈现挺括有序的都市街坊；
-   - `waterfront`：适合海岸、海湾、沙洲岛、半岛与河湖沿岸，道路顺水岸自然舒展并留出观景通廊；
-   - `organic`：适合山麓、丘陵与低中密花园社区，顺坡走势拉出柔和弯道与错位街口，兼顾造型与宁静住区体验；
-   - `campus`：仅适合大学城等单体大型园区；办公区与工业区优先按临水与否选 `waterfront` 或 `grid`，保证区内部铺满可划区街网，不留整片空地。
-   同步填写 `phase: 1 | 2 | 3 | 4`、`targetPopulation` 与 `targetJobs`（非负整数，避免重复统计）。
-3. 运行 `smp generate-streets`，按各片区风貌与底图地形生成连贯的 `local` 街坊支路。
-4. 检查越界、重叠、未覆盖平地、隔离带、分区接路和服务半径。生成统计只反映覆盖，建设与生态占比按尺度手册另算。
-
-## 5. 补全线路、站点和设施组团
-
-绘制 **TransitFeature** 时，在 `transit[]` 按序写 `stops`，用 `grade` 标竖向、`phase` 标 1–4 期。九种制式按需求组合，不强迫一张图用齐。
-
-- `bus` 常规公交或 BRT 负责接驳，`tram` 有轨电车服务中运量走廊。`metro` 地铁默认按地下规划，显式写 `grade: "tunnel"`，也可选 `"elevated"` 高架或 `"ground"` 地面，站层与线路一致。
-- `train` 只承担客运，`freight_rail` 为货运铁路专线。从外接、正线到站场彻底客货分线，不能共用同一段轨道。`ferry` 轮渡适用于有可达码头的河湾与群岛。
-- `monorail` 单轨适合高架中运量，`cable_car` 缆车适合山城跨谷，先核实本局可用资产。`bike_route` 组织独立自行车干线，与随路车道和驿站接通。
-
-**LandmarkFeature** 的 `landmarks[].kind` 覆盖以下 25 类。用 `position` 定位，`cluster` 写共同的非空组团名，`phase` 写每个点的启用期。线路、分区和点位分别表达运行路径、用地边界和服务入口。
-
-| 设施组 | 可选 `kind` |
-| --- | --- |
-| 交通站场 9 类 | `train_station`、`freight_station`、`metro_station`、`bus_station`、`bus_stop`、`taxi_stand`、`bike_hub`、`transit_hub`、`park_ride` |
-| 海空门户 2 类 | `airport`、`port` |
-| 市政医教警消文体 8 类 | `civic`、`hospital`、`police`、`fire`、`school`、`university`、`culture`、`cemetery` |
-| 生命线与生态 6 类 | `power`、`water`、`sewage`、`recycling`、`post_telecom`、`park_eco` |
-
-**设施成团配套，禁止孤立图标。** 高铁 TOD 配站前商业、住房与换乘，市政文体核心接广场和办公，大学城科教园配科研与青年住区，临空经济城分开客货两侧，深水港物流城连接货铁和仓储，15 分钟片区生活圈沿步行网串联住宅、社区商业、学校和医疗。逐组追查入口、周边支撑、路网与启用期。市政维护路和服务范围也要交代。
-
-## 6. 校验、体检与放大返修
-
-1. 运行 `smp validate` 校验格式，再用 `smp audit-plan` 做体检。完整总规用 `--mode masterplan`，按真实改地策略选 `conservative` 或 `active`。修复格式、重复 ID、重叠、泡水、陡坡、悬空立交和孤岛等错误，并重点排查 `junction_fit`（立交弯道/坡度）、`asset_fit`（原版固定设施是否放得下）、`sparse_streets`（沿街可建率与区块路长）、`native_alignment`（是否偏离原版高速）、`port_navigation`（港口是否贴近航道）与 `navigation_clearance`（跨航道桥梁/隧道净空），复查后仅在 `summary.errors` 为 0 时报告通过。局部专项用 `default`，说明检查范围。
-2. 分列警告、建议和未知项。未采用的资源、机场、港口或额外线路要结合本局目标解释，不能为消除提示硬塞设施。重点复查风向污染、地下水、停车绕行、桥头交织和航道净空。
-3. 用 `smp render-review --view plan` 出全景图并亲自查看，再用 `--view crop --region` 放大起始区与关键立交。起始区外扩约 40 单位并裁到图幅内，检查第一条接路、水电与后续扩建。逐臂核对转向，再查桥隧分层、换乘步行和组团支撑。返修后复查受影响区域。
-
-## 7. 交付工程与施工说明
-
-交付可编辑的完整工程备份 `project.json`、轻量分享 `plan.json`、`overlay-bundle`、总规全景/交通/产业/居住公服展板、起步区和关键节点放大图，以及分期城市建设方案书。玩家把 `project.json` 或 `plan.json` 拖进天际线规划器官网工作台即可在 **3D 白模 / 2D 蓝图 / 总规展板** 实时查看并导出高清图；使用游戏内天际线规划器 Mod 时，直接运行 `smp send-to-game planned.json` 将轻量 `*.smp.json` 写入统一工作目录，回到游戏点选即可贴地施工。只报告真实生成和检查过的结果。
-
-### 最终汇报必含可视化成果（硬性要求）
-
-向玩家交付最终结果时，**严禁只发纯文字方案和 JSON 路径**，必须先渲染并**在最终回复或展示型 Artifact 中直接展示以下两张高清预览图**（同时列出完整绝对路径）：
-
-1. **终局规划全景图**：运行 `smp render planned.json --mode showcase --sheet masterplan --out <地图目录>/masterplan-overview.png` 生成，并在汇报中直接展示该图；
-2. **起步区施工详图**：针对起步核心区坐标范围运行 `smp render-review planned.json --view crop --region <x1,y1,x2,y2> --size 2048 --out <地图目录>/starter-detail.png` 生成放大施工图，并在汇报中直接展示该图（如有复杂立交枢纽，可额外附 1 张枢纽放大图）。
-
-## 8. 交付复盘、改进建议与一键分享到官网
-
-每次完成规划并展示全景图与起步区详图后，**不要直接草草结束对话**，必须主动用自然口语向玩家做一次收尾互动，涵盖以下三点：
-
-1. **询问满意度并给出 2–3 个具体改进或重规划方向**：
-   - 结合这张地图的真实地形、主导风向与刚刚落地的布局，提出 2–3 个有差异化的后续方向供玩家挑选（例如：「强化轨交 TOD 与有轨电车、压缩主城高速立交占地」「把港口/工业货流彻底外移绕城、实现主城零货车穿行」「改做顺应山水的低密生态组团或高密格网大都会」「按开荒预算进一步压缩 1 期起步规模」）。
-   - 如果玩家选了某个方向或提出修改意见，优先用 `smp patch` 或重跑对应阶段快速迭代，不必从零返工。
-2. **主动询问是否一键分享到天际线规划器官网（`https://skylines.lingxiaotian.com`）**：
-   - 告诉玩家：如果对这版方案满意，可以直接通过命令行一键分享到官网方案广场；发布后不仅会生成一个可发给朋友、发 B 站或小黑盒的 **3D 互动白模分享链接**，其他玩家也能在游戏伴侣 Mod 里按地图名直接搜到并贴地加载。
-   - 若玩家只想自己多设备保存不想公开，也可以加 `--draft` 存到个人云端私有方案。
-3. **玩家同意分享时的标准执行流程（`smp login` + `smp publish`）**：
-   - 先运行 `smp whoami` 检查本机是否已登录官网。
-   - **未登录时**：明确引导玩家去官网注册/登录（首次会自动注册浮游账号，10 秒完成），直接执行 `smp login` 拉起浏览器一键授权（远程无图形终端可改用 `smp login --no-browser` 打印链接并用 `--code` 完成）。
-   - **已登录时**：与玩家简短确认标题、简介和规划风格后，直接执行：
-     ```sh
-     smp publish <地图目录>/<slug>.smp.json --title "<方案标题>" --summary "<一句话规划思路>"
-     # 若玩家只想私有云端保存：在末尾追加 --draft
-     ```
-   - 发布成功后，把命令行返回的官网 3D 展示链接（`https://skylines.lingxiaotian.com/#/showcase/<id>`）直接发给玩家；若网络或终端环境不便使用命令行登录，可提示玩家直接打开 `https://skylines.lingxiaotian.com`，拖入生成的 `*.smp.json` 到工作台后点击右上角「发布」。
-
-### 官方平台与配套资源
-
-- **天际线规划器官网（3D 白模预览 / 方案广场 / 云端保存）**：`https://skylines.lingxiaotian.com`
-- **天际线 2 伴侣 Mod（Paradox Mods 即将上架，源码与安装脚本）**：`https://github.com/legeling/skylines-map-kit/tree/main/mods/cs2-companion`
-- **开源工具仓（CLI / Skill / Mod 源码）**：`https://github.com/legeling/skylines-map-kit`
+- **天际线规划器官网**：`https://skylines.lingxiaotian.com`
+- **CS2 官方 Mod（Paradox Mods）**：`https://mods.paradoxplaza.com/mods/173664/Windows`
+- **开源工具仓**：`https://github.com/legeling/skylines-map-kit`
 - **玩家交流 QQ 群**：`1106800681`（「别问，问就是在修路」）
+- **统一工作目录**：Windows `%USERPROFILE%\Documents\SkylinesMapPlanner\cs2\<mapId>\` · macOS / Linux `~/Documents/SkylinesMapPlanner/cs2/<mapId>\`（清理时直接删除不再需要的 `*.smp.json` 或 `<mapId>` 文件夹即可，不影响游戏本体与存档）。
 
-### 统一工作目录与清理说明
-
-- **默认统一工作目录**（动态按当前系统用户主目录解析，可在天际线规划器 Mod 选项中自定义）：
-  - Windows：`%USERPROFILE%\Documents\SkylinesMapPlanner\cs2\<mapId>\`
-  - macOS / Linux：`~/Documents/SkylinesMapPlanner/cs2/<mapId>/`
-- **目录内容与体积**：游戏导出的实测底图 `map.project.json`（约 1 MB，无变化自动去重）与所有规划文件 `*.smp.json`（单份约 0.5 MB）均归档在此处，整体占用极小。
-- **如何清理**：在游戏内天际线规划器 Mod 选项页点击「打开工作目录」，直接删除不再需要的 `*.smp.json` 或整张旧地图的 `<mapId>` 文件夹即可，不影响游戏本体与存档。
-
-### CLI 分步示例
-
-在仓库根目录运行，各阶段使用未占用的输出名。将示例地图路径换成已确认的本地文件。有工程时直接从 `base.json` 勘测。示例裁图坐标需换成实际起步区与立交范围。
+### CLI 核心命令流
 
 ```sh
+# 1. 解包原图、锁定原生路网并勘测风向与资源
 pnpm smp discover
 pnpm smp import-cok "/path/to/Map.cok" --out base.json
 pnpm smp extract-native-roads base.json --out native-base.json
 pnpm smp analyze-map base.json --out analysis.json
 pnpm smp render-review base.json --view survey --wind --resource all --size 1024 --out survey.png
-```
 
-保留底图并完成骨架工程 `skeleton.json` 和种子文件 `seeds.json` 后执行分区生成；为各片区搭配合适的 `style`（`grid` / `waterfront` / `organic` / `campus`）并补齐轨交与设施组团后，调用 `generate-streets` 生成沿街支路，再校验并复核。
-
-```sh
+# 2. 开发边界 + 骨架 + 连续街坊生成
 pnpm smp generate-districts skeleton.json --seeds seeds.json --out zoned.json
-# 为 zoned.json 中各分区配置 style / phase / 人口岗位，并补全轨交与设施后：
 pnpm smp generate-streets zoned.json --out planned.json
-```
 
-```sh
+# 3. 工程校验与三图审图
 pnpm smp validate planned.json
 pnpm smp audit-plan planned.json --mode masterplan --terraforming conservative --out audit.json
-pnpm smp render-review planned.json --view plan --wind --resource all --size 2048 --out review.png
-pnpm smp render-review planned.json --view crop --region 400,400,600,600 --size 2048 --out start.png
-pnpm smp render-review planned.json --view crop --region 100,200,400,500 --size 2048 --out junction.png
-```
+pnpm smp poster planned.json --sheet plan --roads-only --size 2048 --out roads-only.png
+pnpm smp poster planned.json --sheet plan --size 4096 --out architectural-plan.png
+pnpm smp render-review planned.json --view crop --phase 1 --region 400,400,600,600 --size 2048 --out starter-detail.png
 
-返修并通过复核后导出。
-
-```sh
+# 4. 展板与游戏导出
 for sheet in masterplan traffic industry civic; do
   pnpm smp render planned.json --mode showcase --sheet "$sheet" --size 2048 --out "showcase-$sheet.png"
-done
-for layer in highways arterials zones transit; do
-  pnpm smp render planned.json --mode cs2 --layers "$layer" --size 4096 --out "cs2-$layer.png"
 done
 pnpm smp render planned.json --mode calibration --size 4096 --out cs2-calibration.png
 pnpm smp send-to-game planned.json

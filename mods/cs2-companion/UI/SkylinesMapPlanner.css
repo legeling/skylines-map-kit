@@ -164,7 +164,7 @@
 .smp-opacity { margin-top: 2rem; }
 .smp-opacity > div { flex-shrink: 0; }
 .smp-opacity button { width: 32rem; margin-left: 8rem; font-size: 18rem; flex-shrink: 0; }
-.smp-value { width: 46rem; text-align: right; flex-shrink: 0; }
+.smp-value { min-width: 54rem; white-space: nowrap; text-align: right; flex-shrink: 0; }
 .smp-track {
   flex-grow: 1;
   flex-shrink: 1;

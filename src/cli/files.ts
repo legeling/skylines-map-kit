@@ -7,11 +7,7 @@ import { z } from 'zod';
 import { createDefaultLayers } from '../core/presets';
 import { requireInk } from '../core/renderer';
 import { paintCalibration, paintConstruction } from '../core/construction';
-import {
-  posterDimensions,
-  posterSheetSchema,
-  renderShowcasePoster,
-} from '../core/poster-renderer';
+import { posterDimensions, posterSheetSchema, renderShowcasePoster } from '../core/poster-renderer';
 import { decodeWaterMask } from '../core/survey';
 import { isSample } from '../core/surfaces';
 import { readDocument, validatePlan, groups, blueprintIds } from '../core/schema';
@@ -188,7 +184,9 @@ export class Files {
     mode: z.infer<typeof mode>;
     size: z.infer<typeof size>;
     layers?: z.infer<typeof selection>;
+    roadsOnly?: boolean;
     sheet?: z.infer<typeof posterSheetSchema>;
+    region?: import('../core/planning/analyze').Region;
     image?: string;
     geo?: string;
   }): Promise<{ path: string; bytes: number; size: number }> {
@@ -205,13 +203,19 @@ export class Files {
     if (calibration && ids) {
       throw new Error('校准图包含完整对位标记，不能单选图层');
     }
+    if (options.roadsOnly && sheet !== 'plan') {
+      throw new Error('--roads-only 仅适用于建筑总规图');
+    }
+    if (options.region && sheet !== 'plan') {
+      throw new Error('--region 仅适用于建筑总规图');
+    }
     if (!showcase && sheet !== undefined) {
       throw new Error('sheet 仅适用于 showcase 模式');
     }
     const { project, plan } = await this.document(file);
     let height: number = size;
     if (showcase) {
-      height = posterDimensions(size).height;
+      height = posterDimensions(size, sheet).height;
     }
     const canvas = createCanvas(size, height);
     const ctx = canvas.getContext('2d') as unknown as CanvasRenderingContext2D;
@@ -244,10 +248,17 @@ export class Files {
       if (isSample(kind)) {
         terrainKind = kind;
       }
+      let terrainImage;
+      if (sheet !== 'plan') {
+        terrainImage = await background(project, size, bytes);
+      }
       renderShowcasePoster(ctx, plan, {
         size,
         sheet,
-        terrainImage: await background(project, size, bytes),
+        terrainImage,
+        project: project ?? undefined,
+        region: options.region,
+        roadsOnly: options.roadsOnly,
         terrainKind,
         photo: !!image || kind === 'photo',
         geojsonOverlay,

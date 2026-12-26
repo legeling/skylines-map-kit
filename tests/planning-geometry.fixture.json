@@ -1,0 +1,26 @@
+{
+  "schemaVersion":"1.0",
+  "title":"双端几何基准",
+  "summary":"闭环接缝、边缘样条、短正交、共边分区",
+  "gameVersion":"cs2",
+  "mapSizeKm":14.336,
+  "roads":[
+    {"id":"ring","name":"环路","tier":"arterial","curve":"fillet","points":[
+      {"x":100,"y":100},{"x":300,"y":100},{"x":300,"y":300},{"x":100,"y":300},{"x":100,"y":100}]},
+    {"id":"edge","name":"边界路","tier":"highway","curve":"spline","points":[
+      {"x":0,"y":450},{"x":180,"y":0},{"x":300,"y":5},{"x":1000,"y":350},{"x":0,"y":450}]},
+    {"id":"short","name":"街坊","tier":"collector","points":[
+      {"x":750,"y":700},{"x":770,"y":700},{"x":770,"y":720}]}
+  ],
+  "zones":[
+    {"id":"a","name":"南峰","districtId":"peak","category":"park","polygon":[
+      {"x":100,"y":500},{"x":300,"y":500},{"x":300,"y":700},{"x":100,"y":700}]},
+    {"id":"b","name":"东坡","districtId":"peak","category":"park","polygon":[
+      {"x":300,"y":500},{"x":420,"y":500},{"x":420,"y":600},{"x":300,"y":600}]},
+    {"id":"c","name":"南峰","districtId":"peak","category":"park","polygon":[
+      {"x":300,"y":600},{"x":420,"y":600},{"x":420,"y":700},{"x":300,"y":700}]}
+  ],
+  "interchanges":[{"id":"hub","kind":"stack","name":"弦上立交","position":{"x":90,"y":225}}],
+  "transit":[],
+  "notes":[]
+}

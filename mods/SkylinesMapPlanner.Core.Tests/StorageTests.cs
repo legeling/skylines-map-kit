@@ -28,6 +28,28 @@ namespace SkylinesMapPlanner.Core.Tests
             Directory.Delete(root, true);
         }
 
+        /// <summary>重复选择同一期复用场景，换图时回到全部阶段。</summary>
+        /// <exception cref="IOException">临时目录不可写。</exception>
+        [Fact]
+        public void PhaseStateFollowsSelection()
+        {
+            const string id = "harbor";
+            SavePlan(id, "early", PlanTests.Raw.Replace("\"tier\":", "\"phase\":4,\"tier\":"));
+            SavePlan(id, "legacy", PlanTests.Raw);
+            using var session = new PlanSession(storage, id);
+            session.Select(session.Files[0]);
+            Assert.True(session.HasPhasing);
+            var all = session.Scene;
+            session.SetVisiblePhase(MapPlan.FirstPhase);
+            var early = session.Scene;
+            Assert.NotSame(all, early);
+            session.SetVisiblePhase(MapPlan.FirstPhase);
+            Assert.Same(early, session.Scene);
+            session.Select(session.Files[1]);
+            Assert.False(session.HasPhasing);
+            Assert.Equal(MapPlan.AllPhases, session.VisiblePhase);
+        }
+
         private const string Rivers = "Two Rivers";
 
         private void SavePlan(string folder, string name, string content)

@@ -22,6 +22,7 @@ export {
   measureCoverage,
   type CoverageGap,
   type CoverageMetrics,
+  type DevelopmentMetrics,
 } from './coverage';
 export {
   districtSeedSchema,
@@ -33,3 +34,4 @@ export {
 } from './districts';
 export { generateLocalStreets, type StreetOptions } from './streets';
 export { extractNativeRoads, measureNativeAlignment } from './native-roads';
+export { visibleAtPhase, hasPhasing, summarizePhase, geometryAtPhase } from './phases';

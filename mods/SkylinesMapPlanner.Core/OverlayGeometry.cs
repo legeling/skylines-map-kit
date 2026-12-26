@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 
 namespace SkylinesMapPlanner.Core
 {
@@ -89,6 +90,8 @@ namespace SkylinesMapPlanner.Core
         private const float PortalStrokeM = 2.5f;
         private const float PortalExtraM = 4f;
         private const float Half = 0.5f;
+        private const float SeamTolerance = 0.0001f;
+        private const string PartSuffix = @"\s*[（(]\s*\d+\s*[）)]\s*$";
         private const float HatchPitchM = 40f;
         private const float HatchWidthM = 1.4f;
         private const float HatchAlpha = 0.38f;
@@ -198,11 +201,22 @@ namespace SkylinesMapPlanner.Core
             this.opacity = opacity;
         }
 
+        private int visiblePhase;
+
+        /// <summary>未标期的要素是公共参考，不受施工进度影响。</summary>
+        private bool Hidden(int phase)
+        {
+            return visiblePhase != MapPlan.AllPhases && phase > visiblePhase;
+        }
+
         /// <summary>按施工图的叠放顺序生成可见图层，网格独立于五个施工开关。</summary>
         /// <exception cref="ArgumentException">方案的游戏版本或图幅无效。</exception>
-        public static OverlayScene Build(MapPlan plan, LayerVisibility layers)
+        public static OverlayScene Build(
+            MapPlan plan,
+            LayerVisibility layers,
+            int visiblePhase = MapPlan.AllPhases)
         {
-            var g = new OverlayGeometry(plan, layers.Opacity);
+            var g = new OverlayGeometry(plan, layers.Opacity) { visiblePhase = visiblePhase };
             if (layers.Visible && layers.ShowCalibration)
             {
                 g.Calibration();
@@ -272,6 +286,10 @@ namespace SkylinesMapPlanner.Core
                 layer = "highways";
                 foreach (var node in plan.Interchanges)
                 {
+                    if (Hidden(node.Phase))
+                    {
+                        continue;
+                    }
                     WorldXZ point = frame.ToWorldXZ(node.Position);
                     Circle(point, JunctionM, Ramp);
                     inspector.Junction(node, point);
@@ -296,7 +314,7 @@ namespace SkylinesMapPlanner.Core
         /// <summary>共享控制点和立交节点不可倒角内收，否则相交道路会出现缝隙。</summary>
         private HashSet<WorldXZ> Anchors(MapPlan plan)
         {
-            var seen = new HashSet<WorldXZ>();
+            var seen = new Dictionary<WorldXZ, RoadFeature>();
             var anchors = new HashSet<WorldXZ>();
             foreach (var node in plan.Interchanges)
             {
@@ -307,10 +325,12 @@ namespace SkylinesMapPlanner.Core
                 foreach (var point in road.Points)
                 {
                     var position = frame.ToWorldXZ(point);
-                    if (!seen.Add(position))
+                    // 同一条闭环首尾共点不构成路口，否则接缝不能倒圆。
+                    if (seen.TryGetValue(position, out RoadFeature owner) && owner != road)
                     {
                         anchors.Add(position);
                     }
+                    seen[position] = road;
                 }
             }
             return anchors;
@@ -341,7 +361,13 @@ namespace SkylinesMapPlanner.Core
                     frame,
                     road.Points,
                     road,
-                    anchors);
+                    anchors,
+                    plan.Interchanges);
+                // 远期接路与立交也约束本期切向。采样始终使用全图锚点和立交，再筛选绘制和拾取。
+                if (Hidden(road.Phase))
+                {
+                    continue;
+                }
                 float width = CoordinateFrame.PhysicalRoadWidthM(road);
                 detailOnly = road.Tier == "local";
                 Route(
@@ -515,25 +541,140 @@ namespace SkylinesMapPlanner.Core
                 detail: isPier);
         }
 
-        /// <summary>在 x-z 常量线上做半开边相交测试，顶点只计一次，凹多边形的空隙不填色。</summary>
-        private void Hatch(WorldXZ[] polygon, int rgb)
+        /// <summary>与网页端共用分片归属规则，旧图只清除末尾括号序号。</summary>
+        private static string DistrictKey(ZoneFeature zone)
+        {
+            if (!string.IsNullOrEmpty(zone.DistrictId))
+            {
+                return "id:" + zone.DistrictId;
+            }
+            string name = Regex.Replace(zone.Name ?? "", PartSuffix, "").Trim();
+            return zone.Category + ":" + Regex.Replace(name, @"\s+", " ");
+        }
+
+        /// <summary>把同片区的共线边投影为有序区间。长边只减去被短边实际覆盖的部分。</summary>
+        private void Exterior(
+            WorldXZ a,
+            WorldXZ b,
+            WorldXZ[] polygon,
+            List<WorldXZ[]> parts,
+            OverlayColor color)
+        {
+            float span = b.Sub(a).Length;
+            float epsilon = SeamTolerance * frame.SpanM / CoordinateFrame.UnitsPerMap;
+            if (span <= epsilon)
+            {
+                return;
+            }
+
+            WorldXZ axis = b.Sub(a).Scale(1f / span);
+            var cuts = new List<KeyValuePair<float, float>>();
+            foreach (var other in parts)
+            {
+                if (other == polygon)
+                {
+                    continue;
+                }
+                WorldXZ u = other[other.Length - 1].Sub(a);
+                foreach (var point in other)
+                {
+                    WorldXZ v = point.Sub(a);
+                    if (Math.Abs(axis.Left.Dot(u)) <= epsilon && Math.Abs(axis.Left.Dot(v)) <= epsilon)
+                    {
+                        float from = Math.Max(0f, Math.Min(u.Dot(axis), v.Dot(axis)));
+                        float to = Math.Min(span, Math.Max(u.Dot(axis), v.Dot(axis)));
+                        if (to - from > epsilon)
+                        {
+                            cuts.Add(new KeyValuePair<float, float>(from, to));
+                        }
+                    }
+                    u = v;
+                }
+            }
+            cuts.Sort((x, y) => x.Key.CompareTo(y.Key));
+            float cursor = 0;
+            foreach (var cut in cuts)
+            {
+                if (cut.Key > cursor + epsilon)
+                {
+                    Line(
+                        a.Add(axis.Scale(cursor)),
+                        a.Add(axis.Scale(cut.Key)),
+                        ZoneM,
+                        color);
+                }
+                cursor = Math.Max(cursor, cut.Value);
+            }
+            if (span > cursor + epsilon)
+            {
+                Line(
+                    a.Add(axis.Scale(cursor)),
+                    b,
+                    ZoneM,
+                    color);
+            }
+        }
+
+        /// <summary>用整片区的世界投影范围计算一次排线节距和相位，避免切缝两侧斜纹错位。</summary>
+        private void District(List<WorldXZ[]> parts, int rgb)
         {
             float min = float.MaxValue;
             float max = float.MinValue;
-            foreach (WorldXZ p in polygon)
+            var color = new OverlayColor(rgb, opacity);
+            foreach (var polygon in parts)
             {
-                min = Math.Min(min, p.X - p.Z);
-                max = Math.Max(max, p.X - p.Z);
+                WorldXZ a = polygon[polygon.Length - 1];
+                foreach (WorldXZ p in polygon)
+                {
+                    min = Math.Min(min, p.X - p.Z);
+                    max = Math.Max(max, p.X - p.Z);
+                    if (parts.Count > 1)
+                    {
+                        Exterior(
+                            a,
+                            p,
+                            polygon,
+                            parts,
+                            color);
+                    }
+                    a = p;
+                }
+                if (parts.Count == 1)
+                {
+                    Stroke(
+                        polygon,
+                        ZoneM,
+                        rgb,
+                        closed: true);
+                }
             }
-            // 投影轴 (1,-1) 的长度是根号二；按真实垂距布线，小分区也保留一条。
             int count = Math.Min(MaxHatches, Math.Max(1,
                 (int)Math.Ceiling((max - min) / (HatchPitchM * Math.Sqrt(2)))));
+            foreach (var polygon in parts)
+            {
+                Hatch(
+                    polygon,
+                    rgb,
+                    min,
+                    (max - min) / count,
+                    count);
+            }
+        }
+
+        /// <summary>在 x-z 常量线上做半开边相交测试，顶点只计一次，凹多边形的空隙不填色。</summary>
+        private void Hatch(
+            WorldXZ[] polygon,
+            int rgb,
+            float min,
+            float pitch,
+            int count)
+        {
             var color = new OverlayColor(rgb, opacity * HatchAlpha);
             var hits = new List<float>();
             int budget = MaxHatches;
             for (int i = 0; i < count && budget > 0; i++)
             {
-                float scan = min + (max - min) * ((i + Half) / count);
+                float scan = min + pitch * (i + Half);
                 hits.Clear();
                 WorldXZ a = polygon[polygon.Length - 1];
                 foreach (WorldXZ b in polygon)
@@ -564,15 +705,39 @@ namespace SkylinesMapPlanner.Core
         private void Zones(MapPlan plan)
         {
             layer = "zones";
+            var groups = new Dictionary<string, List<WorldXZ[]>>();
+            var polygons = new Dictionary<ZoneFeature, WorldXZ[]>();
             foreach (var zone in plan.Zones)
             {
+                if (Hidden(zone.Phase))
+                {
+                    continue;
+                }
                 WorldXZ[] polygon = Array.ConvertAll(zone.Polygon, frame.ToWorldXZ);
-                Stroke(
-                    polygon,
-                    ZoneM,
-                    ZoneColors[zone.Category],
-                    closed: true);
-                Hatch(polygon, ZoneColors[zone.Category]);
+                string key = DistrictKey(zone);
+                if (!groups.TryGetValue(key, out List<WorldXZ[]> parts))
+                {
+                    parts = new List<WorldXZ[]>();
+                    groups.Add(key, parts);
+
+                }
+                parts.Add(polygon);
+                polygons.Add(zone, polygon);
+            }
+            foreach (var zone in plan.Zones)
+            {
+                if (Hidden(zone.Phase))
+                {
+                    continue;
+                }
+                string key = DistrictKey(zone);
+                if (groups.TryGetValue(key, out List<WorldXZ[]> parts))
+                {
+                    // 先画片区，再画设施外框，避免斜纹盖住施工警示线。
+                    District(parts, ZoneColors[zone.Category]);
+                    groups.Remove(key);
+                }
+                WorldXZ[] polygon = polygons[zone];
                 var seat = new AssetFootprints(polygon);
                 inspector.Zone(zone, polygon, seat);
                 var outline = seat.Place(
@@ -604,6 +769,10 @@ namespace SkylinesMapPlanner.Core
             layer = "transit";
             foreach (var line in plan.Transit)
             {
+                if (Hidden(line.Phase))
+                {
+                    continue;
+                }
                 int color = TransitColors[line.Mode];
                 if (Grade(line.Grade, line.Mode == "metro") != elevation)
                 {
@@ -636,6 +805,10 @@ namespace SkylinesMapPlanner.Core
             layer = "notes";
             foreach (var pin in plan.Notes)
             {
+                if (Hidden(pin.Phase))
+                {
+                    continue;
+                }
                 inspector.Note(pin, frame.ToWorldXZ(pin.Position));
                 Cross(
                     frame.ToWorldXZ(pin.Position),
@@ -645,6 +818,10 @@ namespace SkylinesMapPlanner.Core
             }
             foreach (var mark in plan.Landmarks)
             {
+                if (Hidden(mark.Phase))
+                {
+                    continue;
+                }
                 inspector.Mark(mark, frame.ToWorldXZ(mark.Position));
                 Cross(
                     frame.ToWorldXZ(mark.Position),

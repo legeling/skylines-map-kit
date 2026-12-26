@@ -61,6 +61,7 @@ export interface Point2D {
 }
 
 export interface RoadFeature {
+  phase?: Phase;
   id: string;
   name: string;
   tier: RoadTier;
@@ -79,6 +80,7 @@ export interface RoadFeature {
 }
 
 export interface InterchangeNode {
+  phase?: Phase;
   id: string;
   name: string;
   position: Point2D;
@@ -90,6 +92,8 @@ export interface InterchangeNode {
 
 export interface ZoneFeature {
   id: string;
+  /** 同一逻辑分区的多个无孔面共用此标识。 */
+  districtId?: string;
   name: string;
   category: ZoneCategory;
   style?: (typeof zoneStyleSchema.options)[number];
@@ -111,6 +115,7 @@ export interface TransitFeature {
 }
 
 export interface NotePin {
+  phase?: Phase;
   id: string;
   title: string;
   detail: string;
@@ -214,6 +219,7 @@ export type SelectedItemRef =
   | null;
 
 export interface RenderOptions extends ViewFilters {
+  maxPhase?: Phase;
   size: number;
 
   layers: Record<LayerId, LayerConfig>;

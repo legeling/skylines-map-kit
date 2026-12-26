@@ -84,12 +84,15 @@ export async function saveDistricts(
   }
   const options = generateDistrictsSchema.parse(config);
   const project = await planningProject(files, file);
+  const developmentAreas =
+    overrides.developmentAreas ?? options.developmentAreas ?? project.developmentAreas;
   const { updatedPlan, stats } = generateDistricts(project, {
     ...options,
     ...overrides,
   });
   const output = await files.save(out, {
     ...project,
+    developmentAreas,
     plan: updatedPlan,
   });
   return {

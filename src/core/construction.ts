@@ -1,9 +1,23 @@
-import type { GeoJsonOverlay, MapPlan, Point2D, RenderOptions } from '../types/planner';
+import { geometryAtPhase } from './planning/phases';
+import type { GeoJsonOverlay, MapPlan, Phase, Point2D, RenderOptions } from '../types/planner';
 import { placeAsset } from './assets';
 import { roadSections } from './interchanges';
-import { derivePlanGeometry, deriveTransitPath, type DerivedRoad } from './plan-geometry';
+import {
+  districtGroups,
+  derivePlanGeometry,
+  deriveTransitPath,
+  type DerivedRoad,
+} from './plan-geometry';
 import { completeLayers } from './preset-index';
-import { LANDMARK_COLORS, TRANSIT_COLOR, ZONE_STYLE, transitGrade } from './renderer';
+import {
+  buildSameDistrictEdgeSet,
+  strokeZoneBoundary,
+  traceDistrict,
+  LANDMARK_COLORS,
+  TRANSIT_COLOR,
+  ZONE_STYLE,
+  transitGrade,
+} from './renderer';
 import { GAME_GRID, metresPerUnit } from './scale';
 
 /**
@@ -182,24 +196,19 @@ function zones(
   px: number,
 ): void {
   const alpha = ctx.globalAlpha;
-  for (const zone of geometry.zones) {
-    const style = ZONE_STYLE[zone.category];
-    ctx.beginPath();
-    for (const [i, p] of zone.polygon.entries()) {
-      if (!i) {
-        ctx.moveTo(p.x, p.y);
-      } else {
-        ctx.lineTo(p.x, p.y);
-      }
-    }
-    ctx.closePath();
+  const shared = buildSameDistrictEdgeSet(geometry.zones);
+  for (const parts of districtGroups(geometry.zones)) {
+    const style = ZONE_STYLE[parts[0]!.category];
+    traceDistrict(ctx, parts, 1);
     ctx.globalAlpha = alpha * CONSTRUCTION.zoneFillAlpha;
     ctx.fillStyle = style.fill;
     ctx.fill();
     ctx.globalAlpha = alpha;
     ctx.lineWidth = CONSTRUCTION.zoneEdgePx * px;
     ctx.strokeStyle = style.stroke;
-    ctx.stroke();
+    for (const part of parts) {
+      strokeZoneBoundary(ctx, part, 1, shared);
+    }
   }
 
   for (const zone of geometry.zones) {
@@ -302,9 +311,10 @@ export function drawConstruction(
   plan: MapPlan,
   source: RenderOptions['layers'],
   pixelsPerUnit: number,
+  maxPhase?: Phase,
 ): void {
   const layers = completeLayers(source);
-  const geometry = derivePlanGeometry(plan);
+  const geometry = geometryAtPhase(plan, maxPhase);
   const px = 1 / pixelsPerUnit;
   const shown = (id: PaintLayer): number => {
     const layer = layers[id];
@@ -323,8 +333,8 @@ export function drawConstruction(
         ramps(ctx, geometry, px);
       },
     ],
-    ['transit', () => transit(ctx, plan, px)],
-    ['notes', () => notes(ctx, plan, px)],
+    ['transit', () => transit(ctx, geometry, px)],
+    ['notes', () => notes(ctx, geometry, px)],
   ];
   ctx.save();
   ctx.lineJoin = 'round';
@@ -348,12 +358,13 @@ export function paintConstruction(
   plan: MapPlan,
   source: RenderOptions['layers'],
   size: number,
+  maxPhase?: Phase,
 ): void {
   const scale = size / CONSTRUCTION.frame;
   ctx.save();
   ctx.clearRect(0, 0, size, size);
   ctx.scale(scale, scale);
-  drawConstruction(ctx, plan, source, scale);
+  drawConstruction(ctx, plan, source, scale, maxPhase);
   ctx.restore();
 }
 

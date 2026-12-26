@@ -3,7 +3,7 @@
  *
  * Id: SkylinesMapPlanner
  * Author: legeling
- * Version: 1.0.5
+ * Version: 1.0.6
  * Dependencies:
  */
 
@@ -32,6 +32,7 @@ var ACTION = Object.freeze({
   import: "Import",
   maps: "ToggleMaps",
   overlay: "ShowOverlay",
+  phase: "visiblePhase",
   opacity: "Opacity"
 });
 var OPACITY = Object.freeze({
@@ -44,6 +45,12 @@ var PRESETS = Object.freeze([
   ["PresetHighways", "只看高速", "Highways"],
   ["PresetRoadsAndZones", "道路+分区", "Roads + zones"],
   ["PresetTransit", "只看公交", "Transit"]
+]);
+var PHASES = Object.freeze([
+  [1, "一期起步", "P1 Start"],
+  [2, "至二期", "P1–2"],
+  [3, "至三期", "P1–3"],
+  [0, "全部", "All"]
 ]);
 var LEVELS = Object.freeze([
   ["All", "LevelAll", "全层", "All levels"],
@@ -186,6 +193,14 @@ function Controls({ state }) {
       key,
       className: active(level === state.Level),
       onClick: () => send(key)
+    },
+    t(zh, en)
+  ))), state.hasPhasing && /* @__PURE__ */ React.createElement("div", { className: "smp-row smp-equal" }, PHASES.map(([phase, zh, en]) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: phase,
+      className: active(phase === state.visiblePhase),
+      onClick: () => send(ACTION.phase, String(phase))
     },
     t(zh, en)
   ))), /* @__PURE__ */ React.createElement("div", { className: "smp-layers" }, LAYERS.map(([key, zh, en]) => /* @__PURE__ */ React.createElement("button", { key, className: active(state[key]), onClick: () => send(key) }, /* @__PURE__ */ React.createElement("div", { className: "smp-dot" }), t(zh, en)))), /* @__PURE__ */ React.createElement(Opacity, { value: state.Opacity, label: t("透明度", "Opacity") })), /* @__PURE__ */ React.createElement(Scrollable, { vertical: true, className: "smp-footer" }, state.Warning && /* @__PURE__ */ React.createElement("div", { className: "smp-warning" }, state.Warning), /* @__PURE__ */ React.createElement("div", null, state.Status)));

@@ -182,6 +182,7 @@ function candidates(
 export function placeAsset(
   plan: Pick<MapPlan, 'mapSizeKm' | 'gameVersion' | 'landmarks'>,
   zone: { id: string; category: ZoneCategory; polygon: Point2D[] },
+  preferredAngle?: number,
 ): AssetPlacement | undefined {
   const listed = ASSET_FOOTPRINTS[plan.gameVersion][zone.category];
   if (!listed?.length) {
@@ -195,6 +196,13 @@ export function placeAsset(
     const depth = (asset.cells[1] * GAME_GRID.cellM) / unit;
     const spot = seat(zone.polygon, width, depth);
     if (spot) {
+      // 仅在原占地中心能按真实尺寸旋转时顺应邻近铁路或岸线。
+      if (
+        preferredAngle !== undefined &&
+        within(rectangle(spot.center, preferredAngle, width, depth), zone.polygon)
+      ) {
+        spot.angle = preferredAngle;
+      }
       return {
         zoneId: zone.id,
         asset,

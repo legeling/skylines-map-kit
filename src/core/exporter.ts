@@ -4,11 +4,7 @@ import { pngBytes } from './protocol/png';
 import { type Project } from './schema';
 import { renderBlueprint, fullLayers } from './renderer';
 import { paintCalibration } from './construction';
-import {
-  posterDimensions,
-  renderShowcasePoster,
-  type PosterSheet,
-} from './poster-renderer';
+import { posterDimensions, renderShowcasePoster, type PosterSheet } from './poster-renderer';
 import type { SampleKind } from './surfaces';
 import type { GeoJsonOverlay, LayerConfig, LayerId, MapPlan } from '../types/planner';
 
@@ -100,13 +96,15 @@ export async function exportCalibrationPng(params: {
 export async function exportMasterplanPosterPng(params: {
   plan: MapPlan;
   sheet: PosterSheet;
+  project?: import('./schema').Project;
+  region?: import('./planning/analyze').Region;
   terrainImage: CanvasImageSource | null;
   terrainKind?: SampleKind;
   photo?: boolean;
   geojsonOverlay: GeoJsonOverlay | null;
   resolution: 2048 | 4096;
 }): Promise<string> {
-  const { width, height } = posterDimensions(params.resolution);
+  const { width, height } = posterDimensions(params.resolution, params.sheet);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -117,6 +115,8 @@ export async function exportMasterplanPosterPng(params: {
   renderShowcasePoster(ctx, params.plan, {
     size: params.resolution,
     sheet: params.sheet,
+    region: params.region,
+    project: params.project,
     terrainImage: params.terrainImage,
     terrainKind: params.terrainKind,
     photo: params.photo,

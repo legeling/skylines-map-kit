@@ -1,15 +1,27 @@
 import { z } from 'zod';
 import type { MapPlan, Point2D, ZoneCategory, ZoneFeature } from '../../types/planner';
 import { simplifyRoad } from '../carto/vectors';
-import { validPath } from '../plan-geometry';
-import { connectionSchema, planSchema, validatePlan, type Project } from '../schema';
+import { derivePlanGeometry, validPath } from '../plan-geometry';
+import { pointInPolygon, projectPoint } from '../geometry-edit';
+import { streetGraph, streetFaces, pointKey, distance, mix } from './street-graph';
+import {
+  developmentAreasSchema,
+  connectionSchema,
+  planSchema,
+  validatePlan,
+  type Project,
+} from '../schema';
 import { isRoad, surveyData, units, type SurveyData } from './analyze';
 import { intersection, polygonInfo, spans, type PolygonInfo } from './probe';
 import {
   buildableMask,
   cellCenter,
+  developmentMask,
+  type DevelopmentMetrics,
   flood,
   isHot,
+  isGreen,
+  landMask,
   lattice,
   measureCoverage,
   neighbors,
@@ -20,6 +32,9 @@ import {
 
 const growth = Object.freeze({
   basic: 1,
+  sideProbe: 1e-6,
+  half: 0.5,
+  woodlandSlope: 0.9,
   majorRoad: 72,
   arterial: 16,
   hot: 0.28,
@@ -50,12 +65,14 @@ export const districtSeedSchema = z.strictObject({
   id: feature.id,
   name: feature.name,
   category: feature.category,
+  phase: feature.phase,
   ...connectionSchema.shape.position.shape,
   weight: z.number().positive().optional(),
   maxRadius: z.number().positive().optional(),
   note: feature.note,
 });
 export const generateDistrictsSchema = z.strictObject({
+  developmentAreas: developmentAreasSchema.optional(),
   seeds: z.array(districtSeedSchema).min(1),
   lockedIds: z.array(feature.id).optional(),
   preserveLocked: z.boolean().optional(),
@@ -67,6 +84,7 @@ export type DistrictOptions = z.infer<typeof generateDistrictsSchema>;
 export interface DistrictResult {
   zones: ZoneFeature[];
   stats: {
+    developmentMetrics?: DevelopmentMetrics;
     generated: number;
     locked: number;
     buildableCoveragePct: number | null;
@@ -257,7 +275,11 @@ function barriers(project: Project, enabled: boolean): Uint8Array {
       });
     }
   };
-  for (const road of project.plan.roads) {
+  // 只让贴地路幅影响生长。使用与施工图相同的采样曲线，避免在弯道粗弦上切开分区。
+  for (const road of derivePlanGeometry(project.plan).roads) {
+    if (road.grade && road.grade !== 'ground') {
+      continue;
+    }
     if (road.tier === 'highway') {
       mark(road.points, growth.majorRoad);
     } else if (road.tier === 'arterial') {
@@ -265,7 +287,7 @@ function barriers(project: Project, enabled: boolean): Uint8Array {
     }
   }
   for (const line of project.geojson?.lines ?? []) {
-    if (isRoad(line) || line.transport === 'rail') {
+    if (!line.structure && (isRoad(line) || line.transport === 'rail')) {
       mark(line.points, growth.majorRoad);
     }
   }
@@ -313,12 +335,21 @@ function seedCell(seed: DistrictSeed): number {
 }
 
 /**
+ * 生长与两次后处理共享资格判定，不允许多数邻居把陡坡转成建设用地。
+ * @throws 无。
+ */
+function eligible(seed: DistrictSeed, cell: number, buildable: Uint8Array): boolean {
+  return (!!buildable[cell] || isGreen(seed.category)) && within(seed, cell);
+}
+
+/**
  * 多源加权 Dijkstra，已出队格只归属一个种子。种子不得跨越不可建区自动迁移。
- * @throws 种子落入水域、陡坡、锁定区或同一规划格时指出冲突种子。
+ * @throws 种子落入水域、不合规陡坡、锁定区或同一规划格时指出冲突种子。
  */
 function grow(
   seeds: DistrictSeed[],
   available: Uint8Array,
+  buildable: Uint8Array,
   costs: Uint8Array,
   data: SurveyData,
 ): Int32Array {
@@ -327,7 +358,7 @@ function grow(
   const queue = new Frontier();
   for (const [index, seed] of seeds.entries()) {
     const cell = seedCell(seed);
-    if (!available[cell] || !within(seed, cell) || best[cell] === 0) {
+    if (!available[cell] || !eligible(seed, cell, buildable) || best[cell] === 0) {
       throw new Error(`种子 ${seed.id} 所在格不可建、已占用或超出半径，请调整坐标`);
     }
     best[cell] = 0;
@@ -346,11 +377,14 @@ function grow(
     labels[cell] = label;
     const seed = seeds[label - 1]!;
     for (const next of neighbors(cell)) {
-      if (!available[next] || labels[next] || !within(seed, next)) {
+      if (!available[next] || labels[next] || !eligible(seed, next, buildable)) {
         continue;
       }
-      const distance =
-        cost + (stepCost(data, seed, next) + costs[next]!) / (seed.weight ?? growth.basic);
+      let terrainCost = stepCost(data, seed, next);
+      if (!buildable[next]) {
+        terrainCost = growth.woodlandSlope;
+      }
+      const distance = cost + (terrainCost + costs[next]!) / (seed.weight ?? growth.basic);
       if (distance < best[next]!) {
         best[next] = distance;
         queue.push({
@@ -368,7 +402,12 @@ function grow(
  * 按共有边长选择邻接标签，不跨空白或突破目标种子的半径上限。
  * @throws 无，无合适邻居时保留原标签。
  */
-function mergeSmall(labels: Int32Array, seeds: DistrictSeed[], minimum: number): void {
+function mergeSmall(
+  labels: Int32Array,
+  seeds: DistrictSeed[],
+  minimum: number,
+  buildable: Uint8Array,
+): void {
   const seen = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
     if (!labels[i] || seen[i]) {
@@ -388,7 +427,9 @@ function mergeSmall(labels: Int32Array, seeds: DistrictSeed[], minimum: number):
       }
     }
     const ranked = [...contacts].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
-    const match = ranked.find(([label]) => cells.every((c) => within(seeds[label - 1]!, c)));
+    const match = ranked.find(([label]) =>
+      cells.every((c) => eligible(seeds[label - 1]!, c, buildable)),
+    );
     if (match) {
       for (const cell of cells) {
         labels[cell] = match[0];
@@ -402,7 +443,12 @@ function mergeSmall(labels: Int32Array, seeds: DistrictSeed[], minimum: number):
  * 原标签至多剩一个相邻格，移除尖端不会切断通道；种子及其直接邻格、设施边缘保持原状。
  * @throws 无。
  */
-function trimSpurs(labels: Int32Array, seeds: DistrictSeed[], occupied: Int32Array): void {
+function trimSpurs(
+  labels: Int32Array,
+  seeds: DistrictSeed[],
+  occupied: Int32Array,
+  buildable: Uint8Array,
+): void {
   const before = labels.slice();
   const roots = new Set(seeds.map(seedCell));
   for (let i = 0; i < count; i++) {
@@ -424,7 +470,7 @@ function trimSpurs(labels: Int32Array, seeds: DistrictSeed[], occupied: Int32Arr
     if (winner === undefined) {
       continue;
     }
-    if (!winner || within(seeds[winner - 1]!, i)) {
+    if (!winner || eligible(seeds[winner - 1]!, i, buildable)) {
       labels[i] = winner;
     }
   }
@@ -476,13 +522,105 @@ type Faces = {
 };
 
 /**
- * 先在整数栅格上水平切桥，再统一提取所有边。每次切割严格减少行数，无需人工补洞。
+ * 交换行列复用相同的孔洞判定。以切口实际穿过的共有边数衡量切缝长度。
+ * @throws 无。
+ */
+function shortestCut(
+  cells: number[],
+  ids: Int32Array,
+  transposed: Int32Array,
+  row: number,
+): (i: number) => boolean {
+  const swap = (i: number): number => (i % side) * side + Math.floor(i / side);
+  const columns = cells.map(swap);
+  for (const i of columns) {
+    transposed[i] = ids[swap(i)]!;
+  }
+  const column = bridgeRow(columns, transposed);
+  const width = (indices: number[], grid: Int32Array, cut: number): number => {
+    let total = 0;
+    for (const i of indices) {
+      if (i >= cut && i < cut + side && grid[i] === grid[i - side]) {
+        total++;
+      }
+    }
+    return total;
+  };
+  if (column && width(columns, transposed, column) < width(cells, ids, row)) {
+    return (i) => swap(i) < column;
+  }
+  return (i) => i < row;
+}
+
+/**
+ * 只试并原本共边的同源面。直接合并整数格后再验孔，锁定设施和水域一格也不会丢。
+ * @throws 无。
+ */
+function rejoin(ids: Int32Array, owners: number[]): Faces {
+  const parts = owners.map(() => [] as number[]);
+  const adjacent = owners.map(() => new Set<number>());
+  for (let i = 0; i < count; i++) {
+    const id = ids[i]!;
+    if (!id) {
+      continue;
+    }
+    parts[id]!.push(i);
+    for (const n of neighbors(i)) {
+      const other = ids[n]!;
+      if (other > id && owners[id] === owners[other]) {
+        adjacent[id]!.add(other);
+      }
+    }
+  }
+  // 小碎面优先接回相邻大面；已合并的编号由原始格重新定位。
+  const first = parts.map((cells) => cells[0]!);
+  for (const [id, links] of adjacent.entries()) {
+    for (const link of links) {
+      let a = ids[first[id]!]!;
+      let b = ids[first[link]!]!;
+      if (a === b) {
+        continue;
+      }
+      if (parts[a]!.length < parts[b]!.length) {
+        [a, b] = [b, a];
+      }
+      const merged = parts[a]!.concat(parts[b]!);
+      for (const cell of parts[b]!) {
+        ids[cell] = a;
+      }
+      if (bridgeRow(merged, ids)) {
+        for (const cell of parts[b]!) {
+          ids[cell] = b;
+        }
+        continue;
+      }
+      parts[a] = merged;
+      parts[b] = [];
+    }
+  }
+  const compact = [0];
+  for (const [id, cells] of parts.entries()) {
+    if (!cells.length) {
+      continue;
+    }
+    for (const cell of cells) {
+      ids[cell] = compact.length;
+    }
+    compact.push(owners[id]!);
+  }
+  return { ids, owners: compact };
+}
+
+/**
+ * 仅对有孔分量比较横纵切口，每次严格减少行数或列数。
  * @throws 无，新的面号只改变矢量分片，不改变原有格子的用地归属。
  */
 function simpleFaces(labels: Int32Array): Faces {
   const seen = new Uint8Array(count);
   const ids = new Int32Array(count);
   const owners = [0];
+  const transposed = new Int32Array(count);
+  let cut = false;
   const pending: number[][] = [];
   for (let i = 0; i < count; i++) {
     if (labels[i] && !seen[i]) {
@@ -506,10 +644,12 @@ function simpleFaces(labels: Int32Array): Faces {
       }
       continue;
     }
+    cut = true;
+    const before = shortestCut(cells, ids, transposed, split);
     token--;
     for (const i of cells) {
       seen[i] = 0;
-      if (i < split) {
+      if (before(i)) {
         ids[i] = token;
       }
     }
@@ -518,6 +658,9 @@ function simpleFaces(labels: Int32Array): Faces {
         pending.push(flood(ids, i, seen));
       }
     }
+  }
+  if (cut) {
+    return rejoin(ids, owners);
   }
   return {
     ids,
@@ -979,6 +1122,79 @@ function checkedRings(paths: Map<number, Arc>[], locked: PolygonInfo[]): Point2D
   }
 }
 
+type Areas = NonNullable<Project['developmentAreas']>;
+
+/**
+ * 允许落在组团边线上的种子，先查原坐标，再检查生长格。
+ * @throws 无。
+ */
+function containsSeed(areas: Areas, seed: DistrictSeed): boolean {
+  return areas.some(
+    ({ polygon }) =>
+      pointInPolygon(seed, polygon) ||
+      polygon.some((a, i) => {
+        const b = polygon[(i + 1) % polygon.length]!;
+        return distance(seed, projectPoint(seed, a, b)) <= growth.collinear;
+      }),
+  );
+}
+
+/**
+ * 对生长环和开发组团的所有交点切边，仅保留交集内外分界。
+ * 共线段去重后沿半边走面，避免斜边、凹口和重叠组团产生越界或重复分配。
+ * @throws 非法输入导致无法求面时透传几何错误。
+ */
+function clipDevelopment(polygon: Point2D[], areas: Areas): Point2D[][] {
+  const box = polygonInfo(polygon);
+  const nearby = areas.filter((area) => {
+    const b = polygonInfo(area.polygon);
+    return b.minX < box.maxX && b.maxX > box.minX && b.minY < box.maxY && b.maxY > box.minY;
+  });
+  const inside = (p: Point2D): boolean =>
+    pointInPolygon(p, polygon) && nearby.some((area) => pointInPolygon(p, area.polygon));
+  const rings = [polygon, ...nearby.map((area) => area.polygon)];
+  const lines = rings.map((ring) => ({ points: ring.concat(ring[0]!) }));
+  const onSide = (a: Point2D, b: Point2D, sign: number): boolean => {
+    const mid = mix(a, b, growth.half);
+    const scale = (sign * growth.sideProbe) / distance(a, b);
+    return inside({
+      x: mid.x + (a.y - b.y) * scale,
+      y: mid.y + (b.x - a.x) * scale,
+    });
+  };
+  const boundary = new Map<string, { points: Point2D[] }>();
+  for (const { points } of streetGraph(lines).edges) {
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]!;
+      const b = points[i]!;
+      if (onSide(a, b, 1) === onSide(a, b, -1)) {
+        continue;
+      }
+      boundary.set([pointKey(a), pointKey(b)].sort().join('/'), { points: [a, b] });
+    }
+  }
+  const edges = [...boundary.values()];
+  let faces = streetFaces(edges);
+  const enclosed = (face: { polygon: Point2D[] }): boolean =>
+    onSide(face.polygon[0]!, face.polygon[1]!, 1);
+  // 多组团围出的孔洞可能小于一个规划格。穿孔切开，使无内环的分区协议也能保留空地。
+  const holes = faces.filter((face) => !enclosed(face));
+  if (holes.length) {
+    for (const hole of holes) {
+      const { minY, maxY } = polygonInfo(hole.polygon);
+      const y = (minY + maxY) * growth.half;
+      edges.push({
+        points: [
+          { x: box.minX, y },
+          { x: box.maxX, y },
+        ],
+      });
+    }
+    faces = streetFaces(edges).filter(enclosed);
+  }
+  return faces.map((face) => face.polygon).filter((ring) => validPath(ring, true));
+}
+
 /**
  * 将每个种子的最大分片赋予原 ID，其余分片稳定编号并避让工程内已使用的 ID。
  * 水平切桥在陡山边界产生的极小碎片（面积小于 minCells 格）不再输出，保留各区主轮廓。
@@ -991,6 +1207,7 @@ function vectorize(
   fitted: Map<number, Point2D>,
   locked: ZoneFeature[],
   minCells: number,
+  areas?: Areas,
 ): ZoneFeature[] {
   const faces = simpleFaces(labels);
   const facilities = locked.map((zone) => polygonInfo(zone.polygon));
@@ -1007,12 +1224,20 @@ function vectorize(
   }
   const bySeed = seeds.map(() => [] as Point2D[][]);
   for (const [i, polygon] of rings.entries()) {
-    bySeed[faces.owners[i + 1]! - 1]!.push(polygon);
+    const parts = bySeed[faces.owners[i + 1]! - 1]!;
+    if (areas) {
+      parts.push(...clipDevelopment(polygon, areas));
+    } else {
+      parts.push(polygon);
+    }
   }
   const minFragmentArea = minCells * step * step;
   const zones: ZoneFeature[] = [];
   for (const [i, seed] of seeds.entries()) {
     const polygons = bySeed[i]!;
+    if (areas && !polygons.length) {
+      throw new Error(`种子 ${seed.id} (${seed.x}, ${seed.y}) 在开发边界内没有有效分区`);
+    }
     const ordered = polygons
       .map((polygon) => ({
         polygon,
@@ -1035,6 +1260,8 @@ function vectorize(
       }
       zones.push({
         id,
+        districtId: seed.id,
+        phase: seed.phase,
         category: seed.category,
         name: seed.name,
         note: seed.note,
@@ -1046,16 +1273,21 @@ function vectorize(
 }
 
 /**
- * 在统一可建掩膜上生成无缝共边用地。仅替换未锁定分区，覆盖率按最终矢量重新计算。
+ * 按生态与建设用地资格生成无缝共边用地。仅替换未锁定分区，覆盖率按最终矢量重新计算。
  * @throws 缺少可建依据、种子无效、锁定 ID 不存在、要素 ID 冲突或结果未通过校验时抛出错误。
  */
 export function generateDistricts(project: Project, options: DistrictOptions): DistrictResult {
   const parsed = generateDistrictsSchema.parse(options);
   const { seeds, preserveLocked = true, roadBarriers = true, minCells = growth.minCells } = parsed;
   const { plan } = project;
+  const areas = parsed.developmentAreas ?? project.developmentAreas;
   const explicit = new Set(parsed.lockedIds);
   const locked = plan.zones.filter(
-    (zone) => explicit.has(zone.id) || (preserveLocked && growth.locked.has(zone.category)),
+    (zone) =>
+      explicit.has(zone.id) ||
+      (preserveLocked &&
+        (growth.locked.has(zone.category) ||
+          (areas && isGreen(zone.category) && !zone.districtId))),
   );
   const reserved = new Set(
     [...locked, ...plan.roads, ...plan.transit, ...plan.notes, ...plan.interchanges].map(
@@ -1069,6 +1301,9 @@ export function generateDistricts(project: Project, options: DistrictOptions): D
     }
   }
   for (const seed of seeds) {
+    if (areas && !containsSeed(areas, seed)) {
+      throw new Error(`种子 ${seed.id} (${seed.x}, ${seed.y}) 位于开发边界外`);
+    }
     if (reserved.has(seed.id)) {
       throw new Error('种子 ID 重复或与保留要素冲突 ' + seed.id);
     }
@@ -1080,27 +1315,56 @@ export function generateDistricts(project: Project, options: DistrictOptions): D
   if (!mask) {
     throw new Error('需要实测高程与水域掩膜或统一水位才能生成用地');
   }
-  const available = mask.slice();
+  const available = landMask(data)!;
+  const scope = developmentMask(areas);
+  if (scope) {
+    for (const seed of seeds) {
+      scope[seedCell(seed)] = 1;
+    }
+    for (let i = 0; i < count; i++) {
+      available[i] = available[i]! & scope[i]!;
+    }
+  }
   const occupied = reserve(available, locked);
-  const labels = grow(seeds, available, barriers(project, roadBarriers), data);
-  mergeSmall(labels, seeds, minCells);
-  trimSpurs(labels, seeds, occupied);
+  const labels = grow(seeds, available, mask, barriers(project, roadBarriers), data);
+  mergeSmall(labels, seeds, minCells, mask);
+  trimSpurs(labels, seeds, occupied, mask);
+  const fitted = lockVertices(occupied, locked);
+  if (areas) {
+    // 生态种子可上坡，但建设与坡地共边必须固定，防止平滑把建筑推上陡坡。
+    for (let i = 0; i < count; i++) {
+      if (mask[i] || !labels[i] || !neighbors(i).some((n) => mask[n] && labels[n])) {
+        continue;
+      }
+      const corner = Math.floor(i / side) * growth.vertexSide + (i % side);
+      for (const v of [
+        corner,
+        corner + 1,
+        corner + growth.vertexSide,
+        corner + growth.vertexSide + 1,
+      ]) {
+        fitted.set(v, vertex(v));
+      }
+    }
+  }
   const generated = vectorize(
     labels,
     seeds,
     reserved,
-    lockVertices(occupied, locked),
+    fitted,
     locked,
     minCells,
+    areas,
   );
   const updatedPlan = validatePlan({
     ...plan,
     zones: [...locked, ...generated],
   });
-  const coverage = measureCoverage(mask, updatedPlan.zones, data.spanM);
+  const coverage = measureCoverage(mask, updatedPlan.zones, data.spanM, areas);
   return {
     zones: updatedPlan.zones,
     stats: {
+      ...(coverage.developmentMetrics && { developmentMetrics: coverage.developmentMetrics }),
       generated: generated.length,
       locked: locked.length,
       buildableCoveragePct: coverage.buildableCoveragePct,

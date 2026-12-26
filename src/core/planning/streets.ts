@@ -1,23 +1,58 @@
-import { contours } from 'd3-contour';
 import type { MapPlan, Point2D, RoadFeature, ZoneCategory, ZoneFeature } from '../../types/planner';
-import { metresPerUnit } from '../scale';
-import { simplifyRoad } from '../carto/vectors';
+import { metresPerUnit, physicalRoadWidthM, ROAD_WIDTH_M } from '../scale';
 import { pointInPolygon, projectPoint } from '../geometry-edit';
-import {
-  derivePlanGeometry,
-  deriveRoadPath,
-  onZoneEdge,
-  STANDARD_LANES,
-  validPath,
-} from '../plan-geometry';
+import { derivePlanGeometry, districtGroups, STANDARD_LANES, validPath } from '../plan-geometry';
 import { sampleTerrainField } from '../sample-relief';
 import type { Project } from '../schema';
 import { isSample, type SampleKind } from '../surfaces';
 import { decodeWaterMask } from '../survey';
 import { atUV, clamp, toMetres } from '../terrain/grid';
-import { buildRelief, cuts, units } from './analyze';
-import { intersection, polygonInfo, spans } from './probe';
+import { buildRelief, units } from './analyze';
+import { intersection, polygonInfo } from './probe';
+import { HILL, sharedEdges, slopeAt } from './terrain-streets';
+import {
+  SpatialIndex,
+  streetGraph,
+  pointKey,
+  mix,
+  distance,
+  type Edge,
+  type JunctionPoint,
+  type Line,
+} from './street-graph';
+import {
+  STREET,
+  clearPath,
+  streetBarriers,
+  intrudes,
+  overlaps,
+  railTracks,
+  roadConflicts,
+  accessNodes,
+  highwayLinks,
+  hillLoop,
+  hillAccess,
+  hillFrontage,
+  type Site,
+  type Terrain,
+  type Style,
+  type Candidate,
+  type Barrier,
+} from './street-skeleton';
+import { morphology } from './street-morphology';
+export { streetBarriers, intrudes } from './street-skeleton';
 
+const LAYOUT = Object.freeze({
+  sample: 2,
+  shoreGapM: 8,
+  shorelineM: 115,
+  cellM: 16,
+  midpoint: 0.5,
+  minEdgeM: 19,
+  accessNote: '由支路生成器补齐的园区对外接入，穿越相邻绿地，需复核生态影响。',
+  bridgeNote: '跨越地面铁路，桥下保持铁路净空。',
+  localWidthM: physicalRoadWidthM({ tier: 'local', lanes: STANDARD_LANES.local }),
+});
 const GAME_STREETS = Object.freeze({
   cs2: Object.freeze({
     pitchM: Object.freeze<Partial<Record<ZoneCategory, readonly [number, number]>>>({
@@ -30,97 +65,30 @@ const GAME_STREETS = Object.freeze({
       industrial: [128, 240],
       university: [128, 224],
     }),
-    parallelGapM: 44,
     minimumM: 64,
     gardenM: 112,
-    crossM: 184,
     coastStartM: 72,
   }),
   cs1: Object.freeze({
     pitchM: Object.freeze<Partial<Record<ZoneCategory, readonly [number, number]>>>({
       residential_low: [96, 192],
       residential_medium: [88, 176],
-      residential_high: [80, 160],
+      residential_high: [112, 152],
       commercial: [80, 160],
       mixed_use: [88, 176],
-      office: [96, 192],
+      office: [104, 152],
       industrial: [96, 208],
       university: [96, 192],
     }),
-    parallelGapM: 36,
     minimumM: 48,
     gardenM: 80,
-    crossM: 144,
     coastStartM: 56,
   }),
 });
 type StreetScale = (typeof GAME_STREETS)[MapPlan['gameVersion']];
-
-const STREET = Object.freeze({
-  highwayGapM: 32,
-  rampGapM: 18,
-  nodeGapM: 22,
-  emptyNodeM: 28,
-  edgeM: 18,
-  sparseCount: 2,
-  baseBands: 3,
-  shoreGapM: 8,
-  parallelCos: 0.94,
-  sample: 2,
-  axisSample: 10,
-  midpoint: 0.5,
-  alignment: Math.PI / 18,
-  quarter: Math.PI / 2,
-  precision: 10000,
-  epsilon: 0.001,
-  cellM: 16,
-  maxSide: 1024,
-  halo: 3,
-  shorelineM: 115,
-  promenadeSmoothM: 215,
-  coastInsetRatio: 0.24,
-  contourFraction: 0.55,
-  gateSearchM: 285,
-  junctionCos: Math.cos(Math.PI / 3),
-  localCos: Math.cos((3 * Math.PI) / 8),
-  frontageM: 165,
-  terminalCos: 0.72,
-  shoreReachM: 1050,
-  tangentM: 138,
-  coastLengthM: 380,
-  arcControls: 3,
-  skinnyM: 270,
-  radialM: 220,
-  radialReach: Math.SQRT2 * units.side,
-  controlGapM: 12,
-  smoothingM: 55,
-  smoothToleranceM: 8,
-  arcSampleM: 70,
-  gardenRadiusM: 740,
-  radiusRatio: 0.54,
-  slopeRunM: 100,
-  flatGrade: 0.0001,
-  campusM: 100,
-  coreScales: [0.9, 0.7, 0.5],
-  coreWidth: 0.85,
-  campusInset: 0.25,
-  campusLoopM: 280,
-  gateM: 20,
-  approachM: 1700,
-  accessNote: '由支路生成器补齐的园区对外接入，穿越相邻绿地，需复核生态影响。',
-  approachSampleM: 55,
-  approachTurn: 0.3,
-  approachOffsetsM: [-140, 140],
-  axisInset: 0.12,
-  axisMinimumM: 130,
-  axisStations: [0.5, 0.35, 0.65, 0.25, 0.75],
-  axisSamples: 40,
-  campusAxisM: 300,
-  axisThreshold: 3,
-  band: 32,
-});
-
 export interface StreetOptions {
+  /** 重算指定分片或逻辑片区所属的连续地形单元，保留无关片区。 */
+  zoneIds?: string[];
   terrainKind?: SampleKind;
   /** 接点间的最短成街长度，单位为千分图幅。 */
   minimumLength?: number;
@@ -128,121 +96,12 @@ export interface StreetOptions {
   replaceExisting?: boolean;
 }
 
-type Style = NonNullable<ZoneFeature['style']>;
 interface StreetStats {
   accessCollectors?: string[];
   generated: number;
   byStyle: Record<Style, number>;
   byZone: { id: string; name: string; style: Style; generated: number; partIds?: string[] }[];
 }
-interface Terrain {
-  height?: (p: Point2D) => number;
-  wet: (p: Point2D) => boolean;
-  maskSide?: number;
-  step: number;
-}
-interface Segment {
-  a: Point2D;
-  b: Point2D;
-}
-interface Host extends Segment {
-  road: RoadFeature;
-  index: number;
-}
-interface Route {
-  points: Point2D[];
-  curve: NonNullable<RoadFeature['curve']>;
-}
-interface Street extends Route {
-  zone: ZoneFeature;
-  links: Link[];
-}
-interface Link {
-  point: Point2D;
-  station: number;
-  other: Host | Street;
-}
-type Frame = ReturnType<typeof frame>;
-
-const distance = (a: Point2D, b: Point2D): number => Math.hypot(a.x - b.x, a.y - b.y);
-const closed = (points: Point2D[]): boolean =>
-  distance(points[0]!, points[points.length - 1]!) < STREET.epsilon;
-const lengthOf = (points: Point2D[]): number =>
-  points.reduce((sum, p, i) => sum + (i && distance(p, points[i - 1]!)), 0);
-const round = (v: number): number => Math.round(v * STREET.precision) / STREET.precision;
-
-/**
- * 将道路拆成有限线段，保留原始段号供双向写入接点。
- * @throws 无。
- */
-function segments(road: RoadFeature): Host[] {
-  return road.points.slice(1).map((b, index) => ({
-    a: road.points[index]!,
-    b,
-    index,
-    road,
-  }));
-}
-
-/**
- * 对实际穿行或贴边的干道按片区内里程投票。正交方向归为同一组，避免远端斜路带偏整区。
- * @throws 无，片区无骨架时由后续连通检查排除。
- */
-function frame(zone: ZoneFeature, hosts: Host[]): { origin: Point2D; angle: number } {
-  const groups = new Map<
-    number,
-    { origin: Point2D; angle: number; span: number; total: number; balance: number }
-  >();
-  for (const { a, b, road } of hosts) {
-    if (road.scenic || road.tier === 'local') {
-      continue;
-    }
-    const steps = Math.ceil(distance(a, b) / STREET.axisSample);
-    let span = 0;
-    for (let i = 0; i < steps; i++) {
-      const t = (i + STREET.midpoint) / steps;
-      const p = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
-      if (
-        pointInPolygon(p, zone.polygon) ||
-        zone.polygon.some((q, j) => onZoneEdge(p, q, zone.polygon[(j + 1) % zone.polygon.length]!))
-      ) {
-        span += distance(a, b) / steps;
-      }
-    }
-    if (!span) {
-      continue;
-    }
-    let angle = Math.atan2(b.y - a.y, b.x - a.x);
-    const turns = Math.round(angle / STREET.quarter);
-    angle -= turns * STREET.quarter;
-    const key = Math.round(angle / STREET.alignment);
-    const group = groups.get(key) ?? { origin: a, angle, span, total: 0, balance: 0 };
-    group.total += span;
-    // 两组正交街道共享相位，里程较长的方向对应短边间距。
-    if (turns % 2 === 0) {
-      group.balance += span;
-    } else {
-      group.balance -= span;
-    }
-    if (span > group.span) {
-      group.span = span;
-      group.origin = a;
-      group.angle = angle;
-    }
-    groups.set(key, group);
-  }
-  const dominant = [...groups.values()].sort((a, b) => b.total - a.total)[0];
-  if (dominant && dominant.balance < 0) {
-    dominant.angle += STREET.quarter;
-  }
-  return dominant ?? { origin: zone.polygon[0]!, angle: 0 };
-}
-
-const mix = (a: Point2D, b: Point2D, t: number): Point2D => ({
-  x: a.x + (b.x - a.x) * t,
-  y: a.y + (b.y - a.y) * t,
-});
-
 /**
  * 水掩膜可独立于高程存在。检验用原始像元，等距线用较稀的工作网格。
  * @throws 工程高度图或水掩膜损坏时透传解码错误。
@@ -256,7 +115,7 @@ function terrain(project: Project | undefined, km: number, kind?: SampleKind): T
   }
   const data: Terrain = {
     wet: () => false,
-    step: STREET.sample,
+    step: LAYOUT.sample,
   };
   if (relief) {
     data.height = (p) => toMetres(relief, atUV(relief, p.x / units.side, p.y / units.side));
@@ -277,877 +136,17 @@ function terrain(project: Project | undefined, km: number, kind?: SampleKind): T
     }
     if (kind) {
       const field = sampleTerrainField(kind);
-      data.wet = (p) => field.shore(p.x, p.y) < STREET.shoreGapM / km;
+      data.wet = (p) => field.shore(p.x, p.y) < LAYOUT.shoreGapM / km;
     }
   }
   return data;
 }
-
-/**
- * 将主轴和分区轮廓转到同一局部坐标系，让平行街道共享干道相位。
- * @throws 无。
- */
-function axes(
-  zone: ZoneFeature,
-  { origin, angle }: Frame,
-): ReturnType<typeof polygonInfo> & { at: (x: number, y: number) => Point2D } {
-  const u = Math.cos(angle);
-  const v = Math.sin(angle);
-  const polygon = zone.polygon.map((p) => ({
-    x: (p.x - origin.x) * u + (p.y - origin.y) * v,
-    y: (p.y - origin.y) * u - (p.x - origin.x) * v,
-  }));
-  const at = (x: number, y: number): Point2D => ({
-    x: origin.x + u * x - v * y,
-    y: origin.y + v * x + u * y,
-  });
-  return { ...polygonInfo(polygon), at };
-}
-
-/**
- * 主城按真实中心线间距排布两组正交街道。一个规划单位对应 mapSizeKm 米。
- * @throws 分区退化时由轮廓测量抛出错误。
- */
-function grid(
-  zone: ZoneFeature,
-  axis: Frame,
-  km: number,
-  scale: StreetScale,
-  centered = false,
-): Route[] {
-  const result: Route[] = [];
-  for (const [i, meters] of scale.pitchM[zone.category]!.entries()) {
-    let pitch = meters / km;
-    const { minY, maxY, polygon, at } = axes(zone, {
-      ...axis,
-      angle: axis.angle + i * STREET.quarter,
-    });
-    const edge = STREET.edgeM / km;
-    let offset = 0;
-    if (centered) {
-      // 窄地块在两侧退界后仅缩短最后一个街坊，不能挤出低于最短成街长度的碎段。
-      pitch = Math.min(pitch, Math.max(scale.minimumM / km, maxY - minY - 2 * edge));
-      offset = (minY + maxY + pitch) / 2;
-    }
-    const first = Math.ceil((minY + edge - offset - STREET.epsilon) / pitch);
-    for (let row = first; row * pitch + offset <= maxY - edge + STREET.epsilon; row++) {
-      const y = row * pitch + offset;
-      const xs = spans(polygon, y);
-      for (let j = 1; j < xs.length; j += 2) {
-        result.push({ curve: 'fillet', points: [at(xs[j - 1]!, y), at(xs[j]!, y)] });
-      }
-    }
-  }
-  return result;
-}
-
-/**
- * 沿分区内的高度差估计主坡向，取垂线作为社区道路基准方向。
- * @throws 无，平地沿用干道方向。
- */
-function slope(zone: ZoneFeature, axis: Frame, km: number, height: Terrain['height']): Frame {
-  const { center } = polygonInfo(zone.polygon);
-  let x = 0;
-  let y = 0;
-  if (height) {
-    const run = STREET.slopeRunM / km;
-    for (const p of zone.polygon) {
-      const q = mix(p, center, STREET.midpoint);
-      x += height({ x: q.x + run, y: q.y }) - height({ x: q.x - run, y: q.y });
-      y += height({ x: q.x, y: q.y + run }) - height({ x: q.x, y: q.y - run });
-    }
-    const gradient = Math.hypot(x, y) / (2 * run * zone.polygon.length);
-    if (gradient / km > STREET.flatGrade) {
-      return { origin: center, angle: Math.atan2(-x, y) };
-    }
-  }
-  return axis;
-}
-
-/**
- * 在主坡向上把弧心置于地块之外，以固定半径差生成同心新月街。
- * 每层按中线弧长换算角距，径向街错开半个街坊，构成近直角丁字口。
- * @throws 分区退化时由轮廓测量抛出错误。
- */
-function garden(
-  zone: ZoneFeature,
-  axis: Frame,
-  km: number,
-  height: Terrain['height'],
-  scale: StreetScale,
-): Route[] {
-  const frame = slope(zone, axis, km, height);
-  const { at, minX, maxX, minY, maxY } = axes(zone, frame);
-  const cx = (minX + maxX) / 2;
-  const half = (maxX - minX) / 2;
-  const inner = Math.max(STREET.gardenRadiusM / km, (maxX - minX) * STREET.radiusRatio);
-  const cy = minY - inner;
-  const outer = Math.hypot(half, maxY - cy);
-  const pitch = scale.gardenM / km;
-  const halfAngle = Math.atan2(half, inner);
-  const point = (radius: number, angle: number): Point2D =>
-    at(cx + radius * Math.sin(angle), cy + radius * Math.cos(angle));
-  const result: Route[] = [];
-  for (let row = 0; row * pitch < outer - inner; row++) {
-    const r = inner + (row + STREET.midpoint) * pitch;
-    const count = Math.ceil((2 * halfAngle * r * km) / STREET.arcSampleM);
-    const points = Array.from({ length: count + 1 }, (_, i) =>
-      point(r, halfAngle * ((2 * i) / count - 1)),
-    );
-    result.push({ curve: 'spline', points });
-
-    const mid = r + pitch / 2;
-    const step = scale.crossM / (km * mid);
-    const offset = (row % 2) * STREET.midpoint;
-    const first = Math.ceil(-halfAngle / step - offset);
-    for (let i = first; (i + offset) * step < halfAngle; i++) {
-      const angle = (i + offset) * step;
-      // 略伸过两条圆弧的弦，最终统一裁到精确交点；保留中点方便编辑。
-      result.push({
-        curve: 'fillet',
-        points: [
-          point(r - STREET.controlGapM / km, angle),
-          point(mid, angle),
-          point(r + pitch + STREET.controlGapM / km, angle),
-        ],
-      });
-    }
-  }
-  return result;
-}
-
-/**
- * 对陆地像元做正反向八邻域距离变换。滨水用真实水域作零线，园区用墙外作零线。
- * 外扩工作区可让跨区的岸线延续，避免在分区边界人为封口。
- * @throws 分区退化时由轮廓测量抛出错误。
- */
-function offsets(
-  zone: ZoneFeature,
-  km: number,
-  wet?: Terrain['wet'],
-  box = polygonInfo(zone.polygon),
-  smoothingM: number = STREET.smoothingM,
-): {
-  depth: (p: Point2D) => number;
-  rings: (meters: number) => Point2D[][];
-  depthM: number;
-} {
-  const cell = Math.max(STREET.cellM / km, units.side / STREET.maxSide);
-  let pad = STREET.halo * cell;
-  if (wet) {
-    pad += smoothingM / km;
-  }
-  const x0 = box.minX - pad;
-  const y0 = box.minY - pad;
-  const width = Math.ceil((box.maxX + pad - x0) / cell);
-  const height = Math.ceil((box.maxY + pad - y0) / cell);
-  const values = new Array<number>(width * height);
-  const at = (x: number, y: number): Point2D => ({ x: x0 + x * cell, y: y0 + y * cell });
-  const edge = wet ?? ((p: Point2D) => !pointInPolygon(p, zone.polygon));
-  const far = width + height;
-  for (let i = 0; i < values.length; i++) {
-    const p = at((i % width) + STREET.midpoint, Math.floor(i / width) + STREET.midpoint);
-    values[i] = far;
-    if (edge(p)) {
-      values[i] = 0;
-    }
-  }
-  for (const dir of [1, -1]) {
-    let start = 0;
-    if (dir < 0) {
-      start = values.length - 1;
-    }
-    for (let i = start; i >= 0 && i < values.length; i += dir) {
-      const col = i % width;
-      const prev = i - dir * width;
-      let d = Math.min(values[i]!, 1 + (values[prev] ?? far));
-      if (col - dir >= 0 && col - dir < width) {
-        d = Math.min(d, values[i - dir]! + 1, (values[prev - dir] ?? far) + Math.SQRT2);
-      }
-      if (col + dir >= 0 && col + dir < width) {
-        d = Math.min(d, (values[prev + dir] ?? far) + Math.SQRT2);
-      }
-      values[i] = d;
-    }
-  }
-  const depth = (p: Point2D): number => {
-    const x = Math.floor((p.x - x0) / cell);
-    const y = Math.floor((p.y - y0) / cell);
-    return (values[y * width + x] ?? far) * cell;
-  };
-  const rings = (meters: number): Point2D[][] => {
-    const shape = contours()
-      .size([width, height])
-      .contour(values, meters / (cell * km) + STREET.midpoint);
-    const result: Point2D[][] = [];
-    for (const ring of shape.coordinates.flat()) {
-      const raw = ring.slice(0, -1).map(([x, y]) => at(x!, y!));
-      const radius = Math.max(1, Math.round(smoothingM / km / cell));
-      const smooth = raw.map((p, i) => {
-        let x = p.x;
-        let y = p.y;
-        for (let j = 1; j <= radius; j++) {
-          const a = raw[(i + j) % raw.length]!;
-          const b = raw[(i + raw.length - (j % raw.length)) % raw.length]!;
-          x += a.x + b.x;
-          y += a.y + b.y;
-        }
-        return { x: x / (2 * radius + 1), y: y / (2 * radius + 1) };
-      });
-      smooth.push(smooth[0]!);
-      const line = simplifyRoad(smooth, STREET.smoothToleranceM / km);
-      if (line.length > 3) {
-        result.push(line);
-      }
-    }
-    return result;
-  };
-  // 仅按区内干地最远岸距确定层数，忽略外扩工作区的人造轮廓。
-  let depthM = 0;
-  for (let i = 0; i < values.length; i++) {
-    const p = at((i % width) + STREET.midpoint, Math.floor(i / width) + STREET.midpoint);
-    if (
-      p.x >= box.minX &&
-      p.x <= box.maxX &&
-      p.y >= box.minY &&
-      p.y <= box.maxY &&
-      values[i]! < far
-    ) {
-      depthM = Math.max(depthM, values[i]! * cell * km);
-    }
-  }
-  return { depth, rings, depthM };
-}
-
-/**
- * 在闭合轮廓上按累计弧长插值；首尾两侧的切线取样跨过接缝。
- * @throws 无。
- */
-function stationing(points: Point2D[]): { length: number; at: (t: number) => Point2D } {
-  const lengths = [0];
-  for (let i = 1; i < points.length; i++) {
-    lengths.push(lengths[i - 1]! + distance(points[i - 1]!, points[i]!));
-  }
-  const length = lengths[lengths.length - 1]!;
-  const at = (t: number): Point2D => {
-    const s = ((t % length) + length) % length;
-    let lo = 0;
-    let hi = lengths.length - 1;
-    while (hi - lo > 1) {
-      const i = Math.floor((lo + hi) / 2);
-      if (lengths[i]! > s) {
-        hi = i;
-      } else {
-        lo = i;
-      }
-    }
-    return mix(points[lo]!, points[hi]!, (s - lengths[lo]!) / (lengths[hi]! - lengths[lo]!));
-  };
-  return { length, at };
-}
-
-/**
- * 用方向余弦同时约束锐角和补角，方向相反的道路采用相同标准。
- * @throws 无。
- */
-function transverse(
-  a: Point2D,
-  b: Point2D,
-  c: Point2D,
-  d: Point2D,
-  limit: number = STREET.junctionCos,
-): boolean {
-  const dot = (b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y);
-  return Math.abs(dot) <= limit * distance(a, b) * distance(c, d);
-}
-
-/**
- * 沿首道滨水长街按里程布置法向联络线，朝远离水岸的一侧连接骨架。
- * @throws 无。
- */
-function radialStreets(
-  site: Site,
-  km: number,
-  points: Point2D[],
-  depth: (p: Point2D) => number,
-  meters: number,
-): Route[] {
-  const { hosts } = site;
-  const pitch = STREET.radialM / km;
-  const result: Route[] = [];
-  const walk = stationing(points);
-  // 深滨水每三排重新估计岸线法向，避免一条长射线斜切另一侧海岸。
-  const run = (site.scale.gardenM * STREET.baseBands + STREET.controlGapM) / km;
-  const probe = Math.min(meters, site.scale.gardenM) / km;
-  const tangent = STREET.tangentM / km;
-  // 在弧长两侧取等距点估计切线，避免一格海岸噪声把观景街转向。
-  for (let t = pitch / 2; t < walk.length; t += pitch) {
-    const p = walk.at(t);
-    if (!inside(site, p)) {
-      continue;
-    }
-    const a = walk.at(t - tangent);
-    const b = walk.at(t + tangent);
-    const span = distance(a, b);
-    if (span < STREET.epsilon) {
-      continue;
-    }
-    const normal = (d: number): Point2D => ({
-      x: p.x + ((a.y - b.y) * d) / span,
-      y: p.y + ((b.x - a.x) * d) / span,
-    });
-    let sign = 1;
-    if (depth(normal(probe)) < depth(normal(-probe))) {
-      sign = -1;
-    }
-    const tip = normal(sign * STREET.radialReach);
-    let reach = Infinity;
-    for (const host of hosts) {
-      const hit = intersection(p, tip, host.a, host.b);
-      if (hit !== null && transverse(p, tip, host.a, host.b)) {
-        reach = Math.min(reach, hit * STREET.radialReach + STREET.sample);
-      }
-    }
-    let length = run;
-    if (reach * km <= STREET.shoreReachM && meters === site.scale.coastStartM) {
-      length = Math.max(run, reach);
-    }
-    result.push({
-      curve: 'fillet',
-      points: [normal((-sign * STREET.controlGapM) / km), normal(sign * length)],
-    });
-  }
-  return result;
-}
-
-/**
- * 按连续滨水地块的总面积估算实际纵深。退距足够的多面海岸预留一排岸边
- * 公共空间，按一个街坊平滑小湾口，避免每个水平切片各自形成短横街。
- * @throws 退化多边形由轮廓测量报告。
- */
-function waterfront(site: Site, km: number, wet?: Terrain['wet']): Route[] {
-  const { bounds, parts, scale } = site;
-  let smoothing: number = STREET.smoothingM;
-  if (parts.length > 1) {
-    smoothing = STREET.promenadeSmoothM;
-  }
-  const edge = wet ?? ((p: Point2D) => !inside(site, p));
-  const { depth, rings, depthM } = offsets(site.zone, km, edge, bounds, smoothing);
-  const result: Route[] = [];
-  for (let meters = scale.coastStartM; meters <= depthM; meters += scale.gardenM) {
-    for (const points of rings(meters)) {
-      if (
-        !points.some((p) => inside(site, p)) &&
-        !points.some((p, i) => i && inside(site, mix(p, points[i - 1]!, STREET.midpoint)))
-      ) {
-        continue;
-      }
-      result.push({ curve: 'spline', points });
-      if ((meters - scale.coastStartM) % (STREET.baseBands * scale.gardenM) === 0) {
-        result.push(...radialStreets(site, km, points, depth, meters));
-      }
-    }
-  }
-  return result;
-}
-
-/**
- * 狭长片区的长轴作为扫描方向。保留海岸和地形主导的偏转，避免把横向短边误判成长街。
- * @throws 无。
- */
-function longAxis(zone: ZoneFeature): Frame {
-  const { minX, minY, maxX, maxY, center } = polygonInfo(zone.polygon);
-  let angle = 0;
-  if (maxX - minX < maxY - minY) {
-    angle = STREET.quarter;
-  }
-  return { origin: center, angle };
-}
-
-/**
- * 按可用横断面拟合滨水带。首道等距线落在高速净空区或岸线被分区切开时，
- * 从面向水岸的可用边缘内退，按固定里程插入横向通廊，仍由真实边界裁剪。
- * @throws 无效分区由轮廓测量抛出错误。
- */
-function coastalStrip(site: Site, km: number): Route[] {
-  const { zone, data, obstacles } = site;
-  const { minX, maxX, minY, maxY, at } = axes(zone, longAxis(zone));
-  const pitch = STREET.radialM / km;
-  const step = pitch / 2;
-  const span = maxX - minX;
-  const { scale } = site;
-  const count = Math.max(STREET.baseBands, Math.ceil(((maxY - minY) * km) / scale.gardenM));
-  const paths: Point2D[][] = Array.from({ length: count }, () => []);
-  const result: Route[] = [];
-  const clear = (p: Point2D): boolean => !data.wet(p) && !obstacles.some((s) => intrudes(p, p, s));
-  const samples = Math.ceil(span / step);
-  const widths: { lo: number; hi: number; x: number }[] = [];
-  let toward = 0;
-  for (let i = 0; i <= samples; i++) {
-    const x = minX + ((span - STREET.epsilon) * i) / samples;
-    let lo = minY;
-    let hi = minY;
-    let start = minY;
-    for (let y = minY; y <= maxY; y += STREET.sample / 2) {
-      const p = at(x, y);
-      if (!pointInPolygon(p, zone.polygon) || !clear(p)) {
-        start = y + STREET.sample / 2;
-        continue;
-      }
-      if (y - start > hi - lo) {
-        lo = start;
-        hi = y;
-      }
-    }
-    const reach = (scale.coastStartM + scale.gardenM * (STREET.baseBands - 1)) / km;
-    if (data.wet(at(x, hi + reach))) {
-      toward++;
-    }
-    if (data.wet(at(x, lo - reach))) {
-      toward--;
-    }
-    widths.push({ lo, hi, x });
-  }
-  for (const [i, { x }] of widths.entries()) {
-    const window = widths.slice(Math.max(0, i - 1), i + 2);
-    const lo = window.reduce((sum, a) => sum + a.lo, 0) / window.length;
-    const hi = window.reduce((sum, a) => sum + a.hi, 0) / window.length;
-    const width = hi - lo;
-    const inset = Math.min(scale.coastStartM / km, width * STREET.coastInsetRatio);
-    const gap = scale.gardenM / km;
-    for (const [row, path] of paths.entries()) {
-      let y = lo + inset + row * gap;
-      if (toward >= 0) {
-        y = hi - inset - row * gap;
-      }
-      path.push(at(x, y));
-    }
-    if (i % 2 === 1) {
-      const prev = widths[i - 1]!;
-      const next = widths[i + 1] ?? widths[i]!;
-      const slope = (next.hi + next.lo - prev.hi - prev.lo) / (2 * (next.x - prev.x));
-      const mid = (lo + hi) / 2;
-      result.push({
-        curve: 'fillet',
-        points: [at(x + (mid - minY) * slope, minY), at(x + (mid - maxY) * slope, maxY)],
-      });
-    }
-  }
-  for (const points of paths) {
-    if (points.every((p) => p.x === points[0]!.x && p.y === points[0]!.y)) {
-      continue;
-    }
-    result.push({ curve: 'spline', points });
-  }
-  return result;
-}
-
-/**
- * 滨水长街若以斜角逼近干道，改沿干道法线从最近的可用控制点收口。
- * 仅允许向前延伸，避免折返；拼接后仍须通过样条及水陆校验。
- * @throws 无。
- */
-function landings(site: Site, street: Street, km: number): void {
-  if (
-    street.curve !== 'spline' ||
-    closed(street.points) ||
-    lengthOf(street.points) * km < STREET.coastLengthM
-  ) {
-    return;
-  }
-  for (const points of [street.points, street.points.slice().reverse()]) {
-    const a = points[0]!;
-    const prev = points[1]!;
-    let best = STREET.radialM / km;
-    let hit: Point2D | undefined;
-    for (const host of site.hosts) {
-      const b = projectPoint(a, host.a, host.b);
-      const span = distance(a, b);
-      const dot = (a.x - prev.x) * (b.x - a.x) + (a.y - prev.y) * (b.y - a.y);
-      if (
-        span < STREET.epsilon ||
-        span > best ||
-        dot < STREET.terminalCos * span * distance(prev, a)
-      ) {
-        continue;
-      }
-      if (
-        !transverse(a, b, host.a, host.b) ||
-        !clip({ curve: 'fillet', points: [a, b] }, site, true).length
-      ) {
-        continue;
-      }
-      best = span;
-      hit = mix(b, a, -STREET.axisInset);
-    }
-    if (!hit) {
-      continue;
-    }
-    if (points === street.points) {
-      street.points.unshift(hit);
-    } else {
-      street.points.push(hit);
-    }
-  }
-}
-
-/**
- * 将内环或滨水弧最近的可达入口接到穿越或贴边的干道上。双端各延伸少许，
- * 使相交计算不依赖浮点端点恰好相等。连线不得跨越地块缺口、水域或立交。
- * @throws 无。
- */
-function gate(site: Site, ring: Point2D[], km: number): Route | undefined {
-  let best = Infinity;
-  let result: Route | undefined;
-  const entries = ring.slice(1).flatMap((p, i) => {
-    const q = ring[i]!;
-    return STREET.axisStations.map((t) => ({ a: mix(p, q, t), p, q }));
-  });
-  if (ring.length === 1) {
-    entries.push({ a: ring[0]!, p: ring[0]!, q: ring[0]! });
-  }
-  for (const { a, p, q } of entries) {
-    for (const host of site.hosts) {
-      let b = projectPoint(a, host.a, host.b);
-      if (ring.length > 1) {
-        // 园墙与主路不平行时折中两侧法向，使入口两侧都能沿街布置建筑。
-        const v = projectPoint(b, p, q);
-        const tip = { x: 2 * b.x - a.x - (v.x - a.x), y: 2 * b.y - a.y - (v.y - a.y) };
-        const t = intersection(a, tip, host.a, host.b);
-        if (t !== null) {
-          b = mix(a, tip, t);
-        }
-      }
-      const span = distance(a, b);
-      if (
-        span < STREET.gateM / km ||
-        span >= best ||
-        !transverse(a, b, p, q) ||
-        !transverse(a, b, host.a, host.b)
-      ) {
-        continue;
-      }
-      const route: Route = { curve: 'fillet', points: [a, b] };
-      if (
-        ring.slice(1).some((v, i) => {
-          const hit = intersection(a, b, ring[i]!, v);
-          return hit !== null && hit > STREET.epsilon;
-        }) ||
-        !clip(route, site, true).length
-      ) {
-        continue;
-      }
-      best = span;
-      result = {
-        curve: 'fillet',
-        points: [mix(a, b, -STREET.epsilon), mix(b, a, -STREET.axisInset)],
-      };
-    }
-  }
-  return result;
-}
-
-/**
- * 仅为有实测地形、明示为园区且没有区内主次干道的孤立园区寻找进园集散道。
- * 允许走相邻公园与林带，禁止跨越其他功能地块、未规划空地、匝道和水格。
- * @throws 无。
- */
-function approach(
-  plan: MapPlan,
-  site: Site,
-  routes: Route[],
-  hosts: Host[],
-  obstacles: Barrier[],
-): { road: RoadFeature; host: Host } | undefined {
-  const { zone, data } = site;
-  const km = metresPerUnit(plan);
-  const id = 'access-' + zone.id;
-  if (zone.style !== 'campus' || !data.maskSide || plan.roads.some((r) => r.id === id)) {
-    return;
-  }
-  const rings = routes.filter((r) => closed(r.points));
-  const greens = plan.zones.filter((z) => z.category === 'park' || z.category === 'forestry');
-  if (!greens.length || !rings.length) {
-    return;
-  }
-  const boundary = rings.flatMap((r) => r.points);
-  const clear = (a: Point2D, b: Point2D): boolean => {
-    if (obstacles.some((s) => intrudes(a, b, s))) {
-      return false;
-    }
-    // 不能只采样水格中心，绿地间的狭缝甚至可能比单个像元还窄。
-    const ts = divisions(a, b, zone, data);
-    for (const green of greens) {
-      boundaryCuts(a, b, green, ts);
-    }
-    ts.sort((u, v) => u - v);
-    return ts.slice(1).every((t, i) => {
-      if (t === ts[i]) {
-        return true;
-      }
-      const p = mix(a, b, (t + ts[i]!) / 2);
-      return (
-        !data.wet(p) &&
-        (pointInPolygon(p, zone.polygon) || greens.some((z) => pointInPolygon(p, z.polygon)))
-      );
-    });
-  };
-  let best = STREET.approachM / km;
-  let result: { road: RoadFeature; host: Host } | undefined;
-  const tryEntry = (host: Host, start: Point2D, end: Point2D, bend?: Point2D): void => {
-    const from = bend ?? start;
-    const prefix = distance(start, from);
-    if (prefix + distance(from, end) >= best) {
-      return;
-    }
-    // 一旦遇到内环即收口，不把外来集散道延伸到内环的另一侧。
-    let first = 1;
-    for (const { points } of rings) {
-      for (let j = 1; j < points.length; j++) {
-        const t = intersection(from, end, points[j - 1]!, points[j]!);
-        if (t !== null) {
-          first = Math.min(first, t);
-        }
-      }
-    }
-    const entry = mix(from, end, first);
-    if (!clear(from, entry) || (bend && !clear(start, bend))) {
-      return;
-    }
-    const road: RoadFeature = {
-      id,
-      name: zone.name + '进园集散道',
-      tier: 'collector',
-      lanes: STANDARD_LANES.collector,
-      curve: 'fillet',
-      points: [start, entry],
-      note: STREET.accessNote,
-    };
-    if (bend) {
-      road.points.splice(1, 0, bend);
-      const line = deriveRoadPath(road, plan, new Set());
-      if (line.slice(1).some((p, i) => !clear(line[i]!, p))) {
-        return;
-      }
-    }
-    best = lengthOf(road.points);
-    result = { road, host };
-  };
-  for (const host of hosts) {
-    if (host.road.tier === 'local' || host.road.scenic) {
-      continue;
-    }
-    const steps = Math.ceil((distance(host.a, host.b) * km) / STREET.approachSampleM);
-    for (let i = 0; i <= steps; i++) {
-      const a = mix(host.a, host.b, i / steps);
-      if (!greens.some((z) => pointInPolygon(a, z.polygon))) {
-        continue;
-      }
-      for (const b of boundary) {
-        const span = distance(a, b);
-        if (span >= best) {
-          continue;
-        }
-        tryEntry(host, a, b);
-        const mid = mix(a, b, STREET.approachTurn);
-        for (const offset of STREET.approachOffsetsM) {
-          const scale = offset / km / span;
-          tryEntry(host, a, b, {
-            x: mid.x - (b.y - a.y) * scale,
-            y: mid.y + (b.x - a.x) * scale,
-          });
-        }
-      }
-    }
-  }
-  return result;
-}
-
-/**
- * 仅在内环无横穿轴线时，穿过环内最大可用街块作横向联络。
- * @throws 无。
- */
-function campusAxis(ring: Point2D[], routes: Route[], km: number): Route | undefined {
-  const links = routes.filter((r) => !closed(r.points) && r.points.length === 2);
-  if (
-    links.some(
-      (r) =>
-        ring
-          .slice(1)
-          .filter((b, i) => intersection(ring[i]!, b, r.points[0]!, r.points[1]!) !== null)
-          .length >= 2,
-    )
-  ) {
-    return;
-  }
-  const { minX, minY, maxX, maxY } = polygonInfo(ring);
-  const vertical = maxY - minY > maxX - minX;
-  let best = 0;
-  let axis: Route | undefined;
-  for (let i = 1; i < STREET.axisSamples; i++) {
-    const ratio = i / STREET.axisSamples;
-    const y = minY + (maxY - minY) * ratio;
-    const x = minX + (maxX - minX) * ratio;
-    let a = { x, y: minY - STREET.edgeM / km };
-    let b = { x, y: maxY + STREET.edgeM / km };
-    if (vertical) {
-      a = { x: minX - STREET.edgeM / km, y };
-      b = { x: maxX + STREET.edgeM / km, y };
-    }
-    const hits: number[] = [];
-    let deviation = 0;
-    for (const [i, p] of ring.slice(1).entries()) {
-      const q = ring[i]!;
-      const t = intersection(a, b, p, q);
-      if (t === null) {
-        continue;
-      }
-      const hit = mix(a, b, t);
-      if (Math.min(distance(hit, p), distance(hit, q)) * km < STREET.controlGapM) {
-        deviation = 1;
-        break;
-      }
-      hits.push(t);
-      const dot = (b.x - a.x) * (p.x - q.x) + (b.y - a.y) * (p.y - q.y);
-      deviation = Math.max(deviation, Math.abs(dot) / (distance(a, b) * distance(p, q)));
-    }
-    if (hits.length !== 2 || deviation > STREET.junctionCos) {
-      continue;
-    }
-    const span = Math.abs(hits[1]! - hits[0]!) * distance(a, b);
-    if (span * km < STREET.axisMinimumM) {
-      continue;
-    }
-    const width = span * (1 - deviation) * (1 - Math.abs(STREET.midpoint - ratio));
-    if (width > best) {
-      best = width;
-      axis = { curve: 'fillet', points: [a, b] };
-    }
-  }
-  return axis;
-}
-
-/**
- * 狭长园区中，等距线可能反复斜切已有干道。把内环收进沿主路定向的
- * 矩形核心，四边均须留在地块中且与经过的干道正交接入。
- * @throws 内环退化时由多边形测量报告。
- */
-function campusCore(site: Site, ring: Point2D[], axis: Frame, km: number): Point2D[] {
-  const crosses = (points: Point2D[]): boolean =>
-    points
-      .slice(1)
-      .some((p, i) =>
-        site.hosts.some(
-          ({ a, b }) =>
-            intersection(a, b, p, points[i]!) !== null && !transverse(a, b, p, points[i]!),
-        ),
-      );
-  if (!crosses(ring)) {
-    return ring;
-  }
-  const { center } = polygonInfo(ring);
-  let angle = axis.angle;
-  const cardinal = Math.round(angle / STREET.quarter) * STREET.quarter;
-  if (Math.abs(cardinal - angle) < STREET.alignment) {
-    angle = cardinal;
-  }
-  const { at, minX, maxX, minY, maxY } = axes(
-    { ...site.zone, polygon: ring },
-    { origin: center, angle },
-  );
-  for (const scale of STREET.coreScales) {
-    const x = Math.min(-minX, maxX) * scale;
-    const y = Math.min(-minY, maxY) * STREET.coreWidth;
-    if (Math.min(x, y) * km * 2 < STREET.axisMinimumM) {
-      break;
-    }
-    const points = [at(-x, -y), at(x, -y), at(x, y), at(-x, y), at(-x, -y)];
-    const near = points.some((p) =>
-      site.hosts.some(({ a, b }) => distance(p, projectPoint(p, a, b)) < STREET.gateM / km),
-    );
-    if (!near && !crosses(points) && clip({ points, curve: 'fillet' }, site, true).length) {
-      return points;
-    }
-  }
-  return ring;
-}
-
-/**
- * 园区用等距内环串联出入口，宽地块才布置双轴，保留开阔的核心场地。
- * @throws 分区退化时由轮廓测量抛出错误。
- */
-function campus(site: Site, axis: Frame, km: number): Route[] {
-  const { zone, data, obstacles } = site;
-  const { at, minX, maxX, minY, maxY } = axes(zone, axis);
-  const edge = (p: Point2D): boolean =>
-    !pointInPolygon(p, zone.polygon) || data.wet(p) || obstacles.some((s) => intrudes(p, p, s));
-  const inset = Math.min(
-    STREET.campusM,
-    km * Math.min(maxX - minX, maxY - minY) * STREET.campusInset,
-  );
-  const result: Route[] = offsets(zone, km, edge)
-    .rings(inset)
-    .filter((q) => lengthOf(q) * km > STREET.campusLoopM)
-    .map((points) => ({ curve: 'fillet', points: campusCore(site, points, axis, km) }));
-  for (const ring of result.slice()) {
-    const crosses = site.hosts.some((h) =>
-      ring.points.slice(1).some((p, i) => intersection(ring.points[i]!, p, h.a, h.b) !== null),
-    );
-    if (!crosses) {
-      const link = gate(site, ring.points, km);
-      if (link) {
-        result.push(link);
-      }
-    }
-  }
-  const pitch = STREET.campusAxisM / km;
-  const mid = (minY + maxY) / 2;
-  let rows = [mid];
-  if (maxY - minY > pitch * STREET.axisThreshold) {
-    rows = [mid - pitch / 2, mid + pitch / 2];
-  }
-  // 当干道只贴着围墙时改用横向入园轴，不能留下孤立的内环。
-  const setback = inset / km;
-  if (minY >= -setback || maxY <= setback) {
-    const x = (minX + maxX) / 2;
-    result.push({ curve: 'fillet', points: [at(x, minY), at(x, maxY)] });
-  } else {
-    for (const y of rows) {
-      result.push({ curve: 'fillet', points: [at(minX, y), at(maxX, y)] });
-    }
-  }
-  // 原定轴线若斜切环内街块，则重新找近正交的横断面，避免留下细长楔形地。
-  const rings = result.filter((r) => closed(r.points));
-  const filtered = result.filter((r) => {
-    if (closed(r.points)) {
-      return true;
-    }
-    const [a, b] = r.points;
-    return rings.every(({ points }) =>
-      points
-        .slice(1)
-        .every(
-          (p, i) =>
-            intersection(a!, b!, p, points[i]!) === null || transverse(a!, b!, p, points[i]!),
-        ),
-    );
-  });
-  const links = filtered.filter((r) => !closed(r.points)).flatMap((r) => clip(r, site));
-  for (const ring of rings) {
-    const line = campusAxis(ring.points, links, km);
-    if (line) {
-      filtered.push(line);
-    }
-  }
-  return filtered;
-}
-
 /**
  * 沿边界采样探测近岸关系，不以质心距离误判纵深较大的滨海区。
  * @throws 无。
  */
 function nearWater(zone: ZoneFeature, km: number, wet: Terrain['wet']): boolean {
-  const run = STREET.shorelineM / km;
+  const run = LAYOUT.shorelineM / km;
   return zone.polygon.some((a, i) => {
     const b = zone.polygon[(i + 1) % zone.polygon.length]!;
     const span = distance(a, b);
@@ -1170,7 +169,7 @@ function nearWater(zone: ZoneFeature, km: number, wet: Terrain['wet']): boolean 
  * 显式风貌优先，未指定时组合用地功能与岸线条件。
  * @throws 无。
  */
-function styleFor(zone: ZoneFeature, coast: boolean): Style {
+function styleFor(zone: ZoneFeature, coast: boolean, km: number, data: Terrain): Style {
   if (zone.style) {
     return zone.style;
   }
@@ -1181,8 +180,20 @@ function styleFor(zone: ZoneFeature, coast: boolean): Style {
       return 'grid';
     case 'university':
       return 'campus';
-    case 'residential_low':
-      return 'organic';
+    case 'residential_low': {
+      const center = polygonInfo(zone.polygon).center;
+      const height = data.height;
+      if (
+        height &&
+        zone.polygon.some((p) => slopeAt(mix(p, center, LAYOUT.midpoint), km, height) > HILL.flat)
+      ) {
+        return 'organic';
+      }
+      if (coast) {
+        return 'waterfront';
+      }
+      return 'grid';
+    }
     default:
       if (coast) {
         return 'waterfront';
@@ -1190,58 +201,107 @@ function styleFor(zone: ZoneFeature, coast: boolean): Style {
       return 'grid';
   }
 }
-
-interface Barrier extends Segment {
-  gap: number;
-}
-
 /**
- * 高速、匝道、环岛及立交中心均按实际派生路径留出净空。
- * @throws 无。
+ * 同一滨水种子只提取一次岸线。其余风貌仍逐面生成，避免只给最大面铺街。
+ * @throws 分区退化时由轮廓测量报告。
  */
-function barriers(plan: MapPlan): Barrier[] {
-  const geometry = derivePlanGeometry(plan);
-  const km = metresPerUnit(plan);
-  const result: Barrier[] = [];
-  const add = (points: Point2D[], gap: number): void => {
-    for (let i = 1; i < points.length; i++) {
-      result.push({ a: points[i - 1]!, b: points[i]!, gap });
+function coastParts(zones: ZoneFeature[], km: number, data: Terrain): ZoneFeature[][] {
+  const result: ZoneFeature[][] = [];
+  for (const parts of districtGroups(zones)) {
+    const zone = parts[0]!;
+    if (parts.length === 1) {
+      result.push(parts);
+      continue;
     }
-  };
-  for (const road of geometry.roads) {
-    if (road.tier === 'highway') {
-      add(road.points, STREET.highwayGapM / km);
+    const uniform = parts.every((part) => part.style === zone.style);
+    const coast = parts.some((part) => nearWater(part, km, data.wet));
+    if (uniform && styleFor(zone, coast, km, data) === 'waterfront') {
+      result.push(parts);
+      continue;
     }
-  }
-  for (const { node, ramps, ring } of geometry.junctions) {
-    let gap = STREET.nodeGapM / km;
-    if (!ring && !ramps.length) {
-      gap = STREET.emptyNodeM / km;
-    }
-    result.push({ a: node.position, b: node.position, gap });
-    for (const ramp of ramps) {
-      add(ramp.points, STREET.rampGapM / km);
-    }
-    if (ring) {
-      add(ring.points, STREET.rampGapM / km);
+    for (const part of parts) {
+      result.push([part]);
     }
   }
   return result;
 }
-
 /**
- * 按片区包围盒排除无关道路，保留从区外穿行的长路段。
- * @throws 无。
+ * 规划边界不是障碍。对共享的可通行边建立连通组，按最大地块确定街距及整组方向。
+ * @throws 分区无有效面积时抛出错误。
  */
-function overlaps(a: Point2D, b: Point2D, c: Point2D, d: Point2D, gap = 0): boolean {
-  return (
-    Math.max(a.x, b.x) + gap >= Math.min(c.x, d.x) &&
-    Math.min(a.x, b.x) - gap <= Math.max(c.x, d.x) &&
-    Math.max(a.y, b.y) + gap >= Math.min(c.y, d.y) &&
-    Math.min(a.y, b.y) - gap <= Math.max(c.y, d.y)
-  );
+function flatClusters(
+  targets: ZoneFeature[][],
+  data: Terrain,
+  km: number,
+  obstacles: Barrier[],
+  scale: StreetScale,
+): ZoneFeature[][] {
+  const urban: ZoneFeature[] = [];
+  const grids = new Set<ZoneFeature>();
+  const groups: ZoneFeature[][] = [];
+  for (const parts of targets) {
+    const z = parts[0]!;
+    const style = styleFor(z, nearWater(z, km, data.wet), km, data);
+    const height = data.height;
+    let flat = style === 'waterfront' || style === 'grid';
+    if (style === 'organic' && height) {
+      const center = polygonInfo(z.polygon).center;
+      flat = z.polygon.every(
+        (p) => slopeAt(mix(p, center, LAYOUT.midpoint), km, height) <= HILL.flat,
+      );
+    }
+    if (flat && scale.pitchM[z.category]) {
+      urban.push(...parts);
+      if (style === 'grid') {
+        grids.add(z);
+      }
+    } else {
+      groups.push(parts);
+    }
+  }
+  const bounds = new Map(urban.map((z) => [z, polygonInfo(z.polygon)]));
+  const adjacent = (left: ZoneFeature, right: ZoneFeature): boolean => {
+    const a = bounds.get(left)!,
+      b = bounds.get(right)!;
+    if (a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY) {
+      return false;
+    }
+    const open = (p: Point2D): boolean =>
+      !data.wet(p) &&
+      (!data.height || slopeAt(p, km, data.height) <= HILL.maximum) &&
+      !obstacles.some((limit) => !limit.rail && intrudes(p, p, limit));
+    for (const [start, end] of sharedEdges(left, right)) {
+      const steps = Math.ceil((distance(start, end) * km) / LAYOUT.cellM);
+      for (let i = 0; i < steps; i++) {
+        if (open(mix(start, end, (i + LAYOUT.midpoint) / steps))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  const remaining = new Set(urban);
+  for (const root of remaining) {
+    remaining.delete(root);
+    const group = [root];
+    for (const part of group) {
+      for (const other of remaining) {
+        if (adjacent(part, other)) {
+          group.push(other);
+          remaining.delete(other);
+        }
+      }
+    }
+    groups.push(
+      group.sort(
+        (a, b) =>
+          Number(grids.has(b)) - Number(grids.has(a)) || bounds.get(b)!.area - bounds.get(a)!.area,
+      ),
+    );
+  }
+  const index = new Map(targets.flat().map((part, i) => [part, i]));
+  return groups.sort((a, b) => index.get(a[0]!)! - index.get(b[0]!)!);
 }
-
 /**
  * 记录线段穿越地块边界的参数，保留凹岸和绿带间的窄缺口。
  * @throws 无。
@@ -1256,400 +316,45 @@ function boundaryCuts(a: Point2D, b: Point2D, zone: ZoneFeature, values: number[
     prev = p;
   }
 }
-
 /**
- * 收集凹多边形边界和原始水掩膜的精确穿越参数，避免跨过单格河道。
+ * 将已经求交、退让的路段写回各自分区。相邻输出共用同一个切点，不分别舍入。
  * @throws 无。
  */
-function divisions(
-  a: Point2D,
-  b: Point2D,
-  zone: ZoneFeature,
-  data: Terrain,
-  parts: ZoneFeature[] = [zone],
-): number[] {
-  const values = [0, 1];
-  for (const part of parts) {
-    boundaryCuts(a, b, part, values);
-  }
-  if (data.maskSide) {
-    for (const key of ['x', 'y'] as const) {
-      const left = Math.min(a[key], b[key]);
-      const right = Math.max(a[key], b[key]);
-      for (const edge of cuts(left, right, data.maskSide).slice(1, -1)) {
-        values.push((edge - a[key]) / (b[key] - a[key]));
+function ownership(
+  points: Point2D[],
+  parts: ZoneFeature[],
+): { zone: ZoneFeature; points: Point2D[] }[] {
+  const result: { zone: ZoneFeature; points: Point2D[] }[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!,
+      b = points[i]!;
+    const cuts = [1];
+    if (parts.length > 1) {
+      for (const zone of parts) {
+        boundaryCuts(a, b, zone, cuts);
       }
     }
-  }
-  if (!data.maskSide || units.side / data.maskSide > STREET.sample) {
-    const steps = Math.ceil(distance(a, b) / data.step);
-    for (let i = 1; i < steps; i++) {
-      values.push(i / steps);
-    }
-  }
-  return values.sort((x, y) => x - y).filter((t, i, list) => i === 0 || t !== list[i - 1]);
-}
-
-/**
- * 对线段和净空带求精确最短距离，包含短臂端点和相切情形。
- * @throws 无。
- */
-function intrudes(a: Point2D, b: Point2D, { a: c, b: d, gap }: Barrier): boolean {
-  return (
-    overlaps(a, b, c, d, gap) &&
-    (intersection(a, b, c, d) !== null ||
-      distance(a, projectPoint(a, c, d)) < gap ||
-      distance(b, projectPoint(b, c, d)) < gap ||
-      distance(c, projectPoint(c, a, b)) < gap ||
-      distance(d, projectPoint(d, a, b)) < gap)
-  );
-}
-
-interface Site {
-  scale: StreetScale;
-  style: Style;
-  parts: ZoneFeature[];
-  bounds: ReturnType<typeof polygonInfo>;
-  gap: number;
-  zone: ZoneFeature;
-  data: Terrain;
-  hosts: Host[];
-  obstacles: Barrier[];
-}
-
-/**
- * 仅连接同一滨水种子拆出的共边面。水平切桥用于表达内孔，不应变成街道终点。
- * @throws 无。
- */
-function coastParts(zones: ZoneFeature[]): Map<ZoneFeature, ZoneFeature[]> {
-  const byId = new Map(zones.map((z) => [z.id, z]));
-  const grouped = new Map<ZoneFeature, ZoneFeature[]>();
-  for (const z of zones) {
-    let owner = z;
-    if (z.style === 'waterfront') {
-      const parent = byId.get(z.id.replace(/-\d+$/, ''));
-      if (parent?.style === z.style && parent.category === z.category && parent.name === z.name) {
-        owner = parent;
+    let start = a;
+    for (const t of cuts.sort((x, y) => x - y)) {
+      let end = b;
+      if (t < 1 && (1 - t) * distance(a, b) > STREET.epsilon) {
+        end = mix(a, b, t);
       }
-    }
-    const parts = grouped.get(owner) ?? [];
-    parts.push(z);
-    grouped.set(owner, parts);
-  }
-  return grouped;
-}
-
-/**
- * 对各面分别判内，保留未规划缺口和真实水域，绝不使用外包矩形代替实际面域。
- * @throws 无。
- */
-function inside(site: Site, point: Point2D): boolean {
-  return site.parts.some((part) => pointInPolygon(point, part.polygon));
-}
-
-/**
- * 裁剪每条折线，保留原始弯道控制点和断开处。末次校验直接复用相同的几何门禁。
- * @throws 无。
- */
-function clip(route: Route, site: Site, verify = false): Street[] {
-  const { zone, data, hosts, obstacles } = site;
-  const result: Street[] = [];
-  let points: Point2D[] = [];
-  const finish = (): void => {
-    if (points.length > 1) {
-      result.push({ points, curve: route.curve, zone, links: [] });
-    }
-    points = [];
-  };
-  for (let i = 1; i < route.points.length; i++) {
-    const a = route.points[i - 1]!;
-    const b = route.points[i]!;
-    if (verify && (data.wet(a) || data.wet(b))) {
-      return [];
-    }
-    const span = distance(a, b);
-    const limits = obstacles.filter((s) => overlaps(a, b, s.a, s.b, s.gap));
-    if (!verify) {
-      for (const { a: c, b: d, road } of hosts) {
-        // 环路可以沿既有干道绕行，但保留旧支路时不能在其上重复铺路。
-        if (route.curve === 'fillet' && closed(route.points) && road.tier !== 'local') {
-          continue;
-        }
-        if (
-          (site.style === 'organic' || site.style === 'waterfront') &&
-          !transverse(a, b, c, d) &&
-          intersection(a, b, c, d) !== null
-        ) {
-          limits.push({ a: c, b: d, gap: site.gap });
-          continue;
-        }
-        const dot = (b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y);
-        if (
-          overlaps(a, b, c, d, site.gap) &&
-          Math.abs(dot) > STREET.parallelCos * span * distance(c, d)
-        ) {
-          limits.push({ a: c, b: d, gap: site.gap });
-        }
+      if (distance(start, end) < STREET.epsilon) {
+        continue;
       }
-    }
-    const ts = divisions(a, b, zone, data, site.parts);
-    let start: Point2D | undefined;
-    let p = a;
-    for (const t of ts.slice(1)) {
-      const q = mix(a, b, t);
-      const mid = mix(p, q, STREET.midpoint);
-      const clear = inside(site, mid) && !data.wet(mid) && !limits.some((s) => intrudes(p, q, s));
-      if (clear) {
-        start ??= p;
+      const mid = mix(start, end, LAYOUT.midpoint);
+      const zone = parts.find((part) => pointInPolygon(mid, part.polygon)) ?? parts[0]!;
+      const prev = result.at(-1);
+      if (prev && prev.zone === zone) {
+        prev.points.push(end);
       } else {
-        if (verify) {
-          return [];
-        }
-        if (start) {
-          if (!points.length) {
-            points.push(start);
-          }
-          points.push(p);
-        }
-        finish();
-        start = undefined;
+        result.push({ zone, points: [start, end] });
       }
-      p = q;
+      start = end;
     }
-    if (start) {
-      if (!points.length) {
-        points.push(start);
-      }
-      points.push(b);
-    }
-  }
-  finish();
-  // 闭环穿过障碍时，首尾两段仍是一条连续街道。
-  const first = result[0];
-  const last = result[result.length - 1];
-  if (
-    first &&
-    last &&
-    first !== last &&
-    distance(first.points[0]!, last.points[last.points.length - 1]!) < STREET.epsilon
-  ) {
-    first.points = [...last.points.slice(0, -1), ...first.points];
-    result.pop();
   }
   return result;
-}
-
-interface Leg extends Segment {
-  index: number;
-  owner: Street | Host;
-}
-
-/**
- * 分带查找交点，以原始段号和段内比例排序，曲线回折时也能保持沿程次序。
- * @throws 无。
- */
-function linkStreets(streets: Street[], hosts: Host[]): void {
-  const bands = new Map<number, Leg[]>();
-  const band = (y: number): number => Math.floor(y / STREET.band);
-  const add = (leg: Leg): void => {
-    const { a, b, owner, index } = leg;
-    const first = band(Math.min(a.y, b.y));
-    const end = band(Math.max(a.y, b.y));
-    for (let row = first; row <= end; row++) {
-      const list = bands.get(row) ?? [];
-      if ('links' in owner) {
-        for (const other of list) {
-          if (
-            other.owner !== owner &&
-            Math.max(first, band(Math.min(other.a.y, other.b.y))) === row
-          ) {
-            connect(owner, index, a, b, other);
-          }
-        }
-      }
-      list.push(leg);
-      bands.set(row, list);
-    }
-  };
-  for (const host of hosts) {
-    add({ ...host, owner: host });
-  }
-  for (const owner of streets) {
-    for (let i = 1; i < owner.points.length; i++) {
-      add({ a: owner.points[i - 1]!, b: owner.points[i]!, index: i - 1, owner });
-    }
-  }
-}
-
-/**
- * 同一交点在两条路上复用精确坐标，优先保留已有控制点。
- * @throws 无。
- */
-function connect(street: Street, index: number, a: Point2D, b: Point2D, other: Leg): void {
-  if (!overlaps(a, b, other.a, other.b)) {
-    return;
-  }
-  const t = intersection(a, b, other.a, other.b);
-  if (t === null) {
-    return;
-  }
-  const hit = mix(a, b, t);
-  const point = [other.a, other.b, a, b].find((p) => distance(p, hit) < STREET.epsilon) ?? {
-    x: round(hit.x),
-    y: round(hit.y),
-  };
-  street.links.push({ point, station: index + t, other: other.owner });
-  if ('links' in other.owner) {
-    const u = distance(other.a, hit) / distance(other.a, other.b);
-    other.owner.links.push({ point, station: other.index + u, other: street });
-  }
-}
-
-/**
- * 开放街道只保留首末有效交点之间的控制点。闭环从真实路口开闭，使接缝也可编辑。
- * @throws 无。
- */
-function trimmed(s: Street, km: number): Point2D[] {
-  const { points, links } = s;
-  if (!links.length) {
-    return [];
-  }
-  const closed = distance(points[0]!, points[points.length - 1]!) < STREET.epsilon;
-  const nodes = points
-    .map((point, station) => ({ point, station }))
-    .filter(
-      (n) =>
-        !links.some(
-          (l) =>
-            Math.abs(n.station - l.station) <= 1 &&
-            distance(l.point, n.point) < STREET.controlGapM / km,
-        ),
-    );
-  nodes.push(...links);
-  nodes.sort((a, b) => a.station - b.station);
-  const start = nodes.indexOf(links[0]!);
-  let row = nodes.slice(start, nodes.indexOf(links[links.length - 1]!) + 1);
-  if (closed) {
-    row = nodes.slice(start).concat(nodes.slice(0, start), links[0]!);
-  }
-  const path: Point2D[] = [];
-  for (const { point } of row) {
-    if (!path.length || distance(point, path[path.length - 1]!) >= STREET.epsilon) {
-      path.push(point);
-    }
-  }
-  return path;
-}
-
-/**
- * 比较最终样条路口两侧的切向。海湾内侧法线会汇聚，优先保留连续弧线，
- * 其余冲突保留较长者；剔除后重新裁到仍有效的首末接点。
- * @throws 无。
- */
-function pruneCorners(active: Set<Street>, sampled: Map<Street, Point2D[]>): boolean {
-  const arms = new Map<string, { street: Street; end: Point2D }[]>();
-  const lengths = new Map([...active].map((s) => [s, lengthOf(sampled.get(s)!)]));
-  const rejected = new Set<Street>();
-  const add = (street: Street, p: Point2D, end: Point2D): void => {
-    const key = p.x + ',' + p.y;
-    const list = arms.get(key) ?? [];
-    for (const arm of list) {
-      const other = arm.street;
-      if (
-        other === street ||
-        rejected.has(other) ||
-        transverse(p, end, p, arm.end, STREET.localCos)
-      ) {
-        continue;
-      }
-      const longer = street.curve === other.curve && lengths.get(street)! > lengths.get(other)!;
-      if (longer || (street.curve === 'spline' && other.curve !== 'spline')) {
-        rejected.add(other);
-      } else {
-        rejected.add(street);
-        return;
-      }
-    }
-    list.push({ street, end });
-    arms.set(key, list);
-  };
-  for (const street of active) {
-    const line = sampled.get(street)!;
-    for (let i = 1; i < line.length && !rejected.has(street); i++) {
-      add(street, line[i - 1]!, line[i]!);
-      add(street, line[i]!, line[i - 1]!);
-    }
-  }
-  for (const street of rejected) {
-    active.delete(street);
-  }
-  return rejected.size > 0;
-}
-
-/**
- * 反复剔除断头、过短和插值后越界的街道，再从既有道路遍历，排除整组孤立环路。
- * @throws 无。
- */
-function connected(
-  plan: MapPlan,
-  site: Site,
-  streets: Street[],
-  minimum: number,
-): Map<Street, Point2D[]> {
-  linkStreets(streets, site.hosts);
-  const active = new Set(streets);
-  const paths = new Map<Street, Point2D[]>();
-  const lines = new Map<Street, Point2D[]>();
-  for (const s of streets) {
-    s.links.sort((a, b) => a.station - b.station);
-  }
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const s of active) {
-      const links = s.links.filter((l) => 'road' in l.other || active.has(l.other));
-      if (paths.has(s) && links.length === s.links.length) {
-        continue;
-      }
-      s.links = links;
-      const path = trimmed(s, plan.mapSizeKm);
-      const length = lengthOf(path);
-      const shared = new Set(links.map((l) => l.point.x + ',' + l.point.y));
-      const road = localStreet('', '', path);
-      road.curve = s.curve;
-      // 两个路口之间若连一个弯道控制点都没剩下，就不能构成沿岸弧线。
-      const hasArc =
-        s.curve !== 'spline' ||
-        (path.length >= STREET.arcControls &&
-          (site.style !== 'waterfront' || length * plan.mapSizeKm >= STREET.frontageM));
-      const sampled = deriveRoadPath(road, plan, shared);
-      if (
-        hasArc &&
-        length >= minimum &&
-        validPath(path, false) &&
-        validPath(sampled, false) &&
-        clip({ curve: s.curve, points: sampled }, site, true).length
-      ) {
-        paths.set(s, path);
-        lines.set(s, sampled);
-      } else {
-        active.delete(s);
-        changed = true;
-      }
-    }
-    if (!changed && (site.style === 'waterfront' || site.style === 'organic')) {
-      changed = pruneCorners(active, lines);
-    }
-  }
-  const reached = new Set([...active].filter((s) => s.links.some((l) => 'road' in l.other)));
-  for (const s of reached) {
-    for (const { other } of s.links) {
-      if ('links' in other && active.has(other)) {
-        reached.add(other);
-      }
-    }
-  }
-  return new Map(streets.filter((s) => reached.has(s)).map((s) => [s, paths.get(s)!]));
 }
 /**
  * 按原段里程写入精确交点，原始道路、车道属性及输入工程保持不变。
@@ -1709,59 +414,39 @@ export function streetGrid(
   });
 }
 
-/**
- * 在局部骨架上选择风貌并生成候选街道，所有形态共享同一套净空与拓扑检查。
- * @throws 分区无有效面积时抛出错误。
+/** 自动道路由专属前缀及末尾序号共同标识，保留用户自命名的道路。
+ * @throws 无。
  */
-function layout(site: Site, style: Style, coast: boolean, km: number): Route[] {
-  const { zone, data, hosts } = site;
-  // 重跑时旧接点已把干道切成多段，只在主轴投票时合并共线段，不改动用户的控制点。
-  const skeleton = [...new Set(hosts.map((h) => h.road))].filter((r) => r.tier !== 'local');
-  const axis = frame(
-    zone,
-    skeleton.flatMap((road) =>
-      segments({ ...road, points: simplifyRoad(road.points, STREET.epsilon) }),
-    ),
-  );
-  switch (style) {
-    case 'grid':
-      return grid(zone, axis, km, site.scale);
-    case 'organic':
-      return garden(zone, axis, km, data.height, site.scale);
-    case 'campus':
-      return campus(site, axis, km);
-    case 'waterfront':
-      if (coast) {
-        return waterfront(site, km, data.wet);
-      }
-      return waterfront(site, km);
+function owner(road: RoadFeature): string | undefined {
+  if (
+    road.tier === 'collector' &&
+    road.note === LAYOUT.accessNote &&
+    road.id.startsWith('access-')
+  ) {
+    return road.id.slice('access-'.length);
+  }
+  if (road.tier === 'collector') {
+    return /^collector-auto-(.+)-\d+$/.exec(road.id)?.[1];
+  }
+  if (road.tier === 'local') {
+    return /^local-(.+)-\d+$/.exec(road.id)?.[1];
   }
 }
-
 /**
  * 重建前撤下上轮生成的支路及其写回干道的共线插点。保留弯点和其他骨架路口，
  * 否则同一条干道被切成不同长度后，近距筛选会在第二轮改变结果。
  * @throws 无。
  */
-function skeletonRoads(plan: MapPlan): RoadFeature[] {
+function skeletonRoads(plan: MapPlan, selected?: Set<string>): RoadFeature[] {
   const inserted = new Set<string>();
   const key = (p: Point2D): string => p.x + ',' + p.y;
   const skeleton = plan.roads.filter((road) => {
-    if (
-      road.tier === 'collector' &&
-      road.id.startsWith('access-') &&
-      road.note === STREET.accessNote
-    ) {
-      inserted.add(key(road.points[0]!));
-      return false;
-    }
-    if (road.tier !== 'local') {
+    const zoneId = owner(road);
+    if (!zoneId || (selected && !selected.has(zoneId))) {
       return true;
     }
-    if (road.id.startsWith('local-')) {
-      for (const p of road.points) {
-        inserted.add(key(p));
-      }
+    for (const p of road.points) {
+      inserted.add(key(p));
     }
     return false;
   });
@@ -1779,6 +464,9 @@ function skeletonRoads(plan: MapPlan): RoadFeature[] {
     }
   }
   return skeleton.map((road) => {
+    if (road.tier === 'local' || owner(road) || road.curve === 'spline' || road.scenic) {
+      return road;
+    }
     const points = road.points.filter((p, i, line) => {
       if (!i || i === line.length - 1 || !inserted.has(key(p))) {
         return true;
@@ -1789,10 +477,360 @@ function skeletonRoads(plan: MapPlan): RoadFeature[] {
   });
 }
 
-/**
- * 按真实米制间距为工程或单独方案生路，不改输入。roads 仅含新增街道，
- * updatedPlan 同时包含骨架上双向写回的接点，stats 只统计通过门禁的街道。
- * @throws 原始测绘数据损坏、分区退化或最小长度无效时抛出错误。
+interface StreetRun {
+  route: Candidate;
+  points: Line;
+  bridge: boolean;
+}
+
+/** 以度数剥去不成街的散头，再从真实接入口遍历，孤立的环也不能保留。
+ * @throws 无。
+ */
+function connected(
+  active: Set<Edge>,
+  ports: Set<JunctionPoint>,
+  terminals: Set<JunctionPoint>,
+): Set<Edge> {
+  const todo = [...active].flatMap((e) => [e.from, e.to]);
+  while (todo.length) {
+    const n = todo.pop()!;
+    if (ports.has(n) || terminals.has(n)) {
+      continue;
+    }
+    const attached = n.edges.filter((e) => active.has(e));
+    if (attached.length === 1) {
+      const edge = attached[0]!;
+      active.delete(edge);
+      todo.push(edge.from, edge.to);
+    }
+  }
+  const reached = new Set<Edge>(),
+    stack = [...ports];
+  while (stack.length) {
+    for (const edge of stack.pop()!.edges) {
+      if (active.has(edge) && !reached.has(edge)) {
+        reached.add(edge);
+        stack.push(edge.from, edge.to);
+      }
+    }
+  }
+  return reached;
+}
+
+/** 判断与障碍相交的整条边能否由两个服务路口支承。禁止只画半座桥。
+ * @throws 无。
+ */
+function bridgeEdge(
+  site: Site,
+  edge: Edge,
+  route: Candidate,
+  source: (edge: Edge) => Candidate | undefined,
+): boolean {
+  if (
+    !route.bridge ||
+    ![edge.from, edge.to].every((n) => n.edges.some((e) => source(e)?.role === 'rail'))
+  ) {
+    return false;
+  }
+  for (let i = 1; i < edge.points.length; i++) {
+    const a = edge.points[i - 1]!,
+      b = edge.points[i]!;
+    for (const { rail, a: c, b: d } of site.barriers.query(a, b)) {
+      if (rail && intersection(a, b, c, d) !== null) {
+        const dot = Math.abs((b.x - a.x) * (d.x - c.x) + (b.y - a.y) * (d.y - c.y));
+        return dot <= distance(a, b) * distance(c, d) * STREET.bridgeCos;
+      }
+    }
+  }
+  return false;
+}
+
+/** 在统一道路图上筛选候选，路网等级写进真实道路属性，分区只影响归属。
+ * @throws 无。
+ */
+function solve(site: Site, reserved: Map<string, Line>): StreetRun[] {
+  const routes = morphology(site);
+  const lines = [...site.hosts, ...routes];
+  const { nodes, edges } = streetGraph(lines);
+  const source = (e: Edge): Candidate | undefined => routes[e.index - site.hosts.length];
+  const valid = new Set<Edge>(),
+    bridges = new Set<Edge>(),
+    tails = new Set<JunctionPoint>();
+  const seen = new Set<string>();
+  for (const e of edges) {
+    const r = source(e);
+    if (!r) {
+      continue;
+    }
+    const bridge = bridgeEdge(site, e, r, source);
+    if (!clearPath(site, e.points, bridge)) {
+      continue;
+    }
+    const key = [
+      pointKey(e.from),
+      pointKey(e.to),
+      pointKey(e.points[Math.floor(e.points.length / 2)]!),
+    ].join('/');
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    if (bridge) {
+      bridges.add(e);
+    }
+    if (r.role === 'tail' && distance(e.to, r.points.at(-1)!) < STREET.epsilon) {
+      tails.add(e.to);
+    }
+    valid.add(e);
+  }
+  const isHost = (n: JunctionPoint): boolean => n.edges.some((e) => !source(e));
+  const ports = accessNodes(site, nodes, routes, valid, reserved);
+  for (const e of valid) {
+    const route = source(e)!;
+    if ([e.from, e.to].some((n) => isHost(n) && !ports.has(n))) {
+      valid.delete(e);
+      continue;
+    }
+    if (!route.bridge && (route.role === 'row' || route.role === 'column')) {
+      if (e.end - e.start < LAYOUT.minEdgeM / site.km || nearBoundary(e, source, site)) {
+        valid.delete(e);
+      }
+    }
+  }
+  const active = connected(valid, ports, tails);
+  const result: StreetRun[] = [];
+  const ringRoutes = new Map<Candidate, Candidate>();
+  let loop = new Set<Edge>();
+  if (site.style === 'organic') {
+    const gate = hillAccess(site, active, reserved);
+    if (gate) {
+      result.push({ route: gate, points: gate.points, bridge: false });
+      const frontage = hillFrontage(site, gate, active);
+      if (frontage) {
+        result.push({ route: frontage, points: frontage.points, bridge: false });
+      }
+    }
+    loop = hillLoop([...active], source, site.km);
+    for (const edge of loop) {
+      const r = source(edge)!;
+      if (!r.major) {
+        ringRoutes.set(r, { ...r, major: true });
+      }
+    }
+  }
+  for (const edge of edges) {
+    if (!active.has(edge)) {
+      continue;
+    }
+    // 仅环上的实际区间提级，保留原图索引，分叉后的住宅街仍为双车道。
+    let route = source(edge)!;
+    if (loop.has(edge)) {
+      route = ringRoutes.get(route) ?? route;
+    }
+    const bridge = bridges.has(edge);
+    const prev = result.at(-1);
+    if (
+      prev &&
+      prev.route === route &&
+      prev.bridge === bridge &&
+      distance(prev.points.at(-1)!, edge.from) < STREET.epsilon
+    ) {
+      prev.points.push(...edge.points.slice(1));
+    } else {
+      result.push({ route, points: edge.points.slice(), bridge });
+    }
+  }
+  return result;
+}
+
+/** 在弯曲服务路与正交网格相切处退让最后一段，避免同向双路挤成针尖地块。
+ * @throws 无。
+ */
+function nearBoundary(e: Edge, source: (e: Edge) => Candidate | undefined, site: Site): boolean {
+  const a = e.from,
+    b = e.to;
+  for (const n of [a, b]) {
+    for (const other of n.edges) {
+      const role = source(other)?.role;
+      if (e.index === other.index || role === 'row' || role === 'column' || !role) {
+        continue;
+      }
+      let p = other.points[1]!;
+      if (n === other.to) {
+        p = other.points.at(-2)!;
+      }
+      // 扇形支路在岸边已转向。以最后一段切向量交角，不能用整条斜弦代替。
+      let q = e.points[1]!;
+      if (n === e.to) {
+        q = e.points.at(-2)!;
+      }
+      const dot = Math.abs((n.x - q.x) * (n.x - p.x) + (n.y - q.y) * (n.y - p.y));
+      let cosine: number = STREET.parallelCos;
+      if (role === 'coast') {
+        cosine = STREET.bridgeCos;
+      }
+      if (
+        dot > cosine * distance(n, q) * distance(n, p) ||
+        distance(a, b) * site.km < STREET.contactM
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** 只对直线骨架补点。曲线的控制点不能替换成派生采样点，否则会改变原始线形。
+ * @throws 无。
+ */
+function insertHosts(plan: MapPlan, roads: RoadFeature[]): RoadFeature[] {
+  const points = new SpatialIndex<Point2D>();
+  for (const road of roads) {
+    for (const p of road.points) {
+      points.add(p, p, p);
+    }
+  }
+  return plan.roads.map((road) => {
+    if (
+      road.curve === 'spline' ||
+      road.scenic ||
+      road.tier === 'local' ||
+      road.tier === 'highway' ||
+      owner(road) ||
+      road.points.some(
+        (p) => distance(p, projectPoint(p, road.points[0]!, road.points.at(-1)!)) > HILL.epsilon,
+      )
+    ) {
+      return road;
+    }
+    const added = new Map<number, Line>();
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1]!,
+        b = road.points[i]!;
+      const hits = [...points.query(a, b)].filter(
+        (p) =>
+          distance(a, p) > STREET.epsilon &&
+          distance(b, p) > STREET.epsilon &&
+          distance(p, projectPoint(p, a, b)) < HILL.epsilon,
+      );
+      if (hits.length) {
+        added.set(i - 1, hits);
+      }
+    }
+    return splitRoad(road, added);
+  });
+}
+
+/** 在最终派生曲线上复核坡度、水体和真实接入，防止圆角绕过控制点检查。
+ * @throws 无。
+ */
+function finalize(plan: MapPlan, generated: Map<RoadFeature, Site>): RoadFeature[] {
+  let roads = [...generated.keys()];
+  const base = derivePlanGeometry(plan).roads.filter(
+    (r) => r.tier !== 'highway' && (!r.grade || r.grade === 'ground'),
+  );
+  while (roads.length) {
+    const all = { ...plan, roads: plan.roads.concat(roads) };
+    const derived = derivePlanGeometry(all).roads;
+    const paths = derived.slice(plan.roads.length);
+    const spans = new Map<RoadFeature, Line>();
+    const graph = streetGraph([...base, ...paths]);
+    const ports = new Set<JunctionPoint>(),
+      terminals = new Set<JunctionPoint>();
+    const valid = new Set<Edge>();
+    const rejected = new Set<RoadFeature>();
+    for (const [i, path] of paths.entries()) {
+      const road = roads[i]!,
+        site = generated.get(road)!;
+      if (
+        !validPath(path.points, false) ||
+        !clearPath(site, path.points, road.grade === 'elevated')
+      ) {
+        rejected.add(road);
+      }
+    }
+    for (const { first, second } of roadConflicts(derived, metresPerUnit(plan))) {
+      const later = roads[second - plan.roads.length];
+      const earlier = roads[first - plan.roads.length];
+      if (!later || rejected.has(later) || (earlier && rejected.has(earlier))) {
+        continue;
+      }
+      if (earlier?.tier === 'local' && later.tier === 'collector') {
+        rejected.add(earlier);
+      } else {
+        rejected.add(later);
+      }
+    }
+    for (const node of graph.nodes) {
+      if (node.edges.some((e) => e.index < base.length)) {
+        ports.add(node);
+      }
+      for (const e of node.edges) {
+        const road = roads[e.index - base.length];
+        if (!road || rejected.has(road)) {
+          continue;
+        }
+        if (road.note === STREET.tailNote && distance(node, road.points.at(-1)!) < STREET.epsilon) {
+          terminals.add(node);
+        }
+        valid.add(e);
+      }
+    }
+    const live = connected(valid, ports, terminals);
+    const partial = new Set<RoadFeature>();
+    for (const edge of graph.edges) {
+      if (!live.has(edge) && edge.index >= base.length) {
+        partial.add(roads[edge.index - base.length]!);
+      }
+      if (!live.has(edge)) {
+        continue;
+      }
+      const road = roads[edge.index - base.length]!;
+      const ends = spans.get(road) ?? [edge.from];
+      ends[1] = edge.to;
+      spans.set(road, ends);
+    }
+    // 只修剪剥离出的树枝。删掉整条长街会连锁拆掉仍然相连的街坊。
+    const next: RoadFeature[] = [];
+    let changed = false;
+    for (const road of roads) {
+      const span = spans.get(road);
+      if (!span) {
+        changed = true;
+        continue;
+      }
+      if (!partial.has(road)) {
+        next.push(road);
+        continue;
+      }
+      const first = road.points.findIndex((p) => distance(p, span[0]!) < STREET.epsilon);
+      let last = -1;
+      for (let i = road.points.length - 1; i >= 0; i--) {
+        if (distance(road.points[i]!, span[1]!) < STREET.epsilon) {
+          last = i;
+          break;
+        }
+      }
+      if (first === 0 && last === road.points.length - 1) {
+        next.push(road);
+        continue;
+      }
+      changed = true;
+      if (first >= 0 && last > first && last < road.points.length && !road.grade) {
+        road.points = road.points.slice(first, last + 1);
+        next.push(road);
+      }
+    }
+    if (!changed) {
+      break;
+    }
+    roads = next;
+  }
+  return roads;
+}
+
+/** 以骨架接入能力为先，按真实分区生成可重复编辑、可分期的次干道和支路。
+ * @throws 最短成街长度无效、分区退化或原始测绘数据损坏时抛出错误。
  */
 export function generateLocalStreets(
   input: MapPlan | Project,
@@ -1812,230 +850,236 @@ export function generateLocalStreets(
   } else {
     source = input;
   }
+  const km = metresPerUnit(source);
+  const data = terrain(project, km, options.terrainKind);
+  const selected =
+    options.zoneIds &&
+    new Set(
+      source.zones
+        .filter(
+          (z) =>
+            options.zoneIds!.includes(z.id) ||
+            (!!z.districtId && options.zoneIds!.includes(z.districtId)),
+        )
+        .map((z) => z.id),
+    );
+  const scale = GAME_STREETS[source.gameVersion];
+  if (selected && options.replaceExisting !== false) {
+    const barriers = streetBarriers(source, derivePlanGeometry(source), project);
+    const groups = flatClusters(coastParts(source.zones, km, data), data, km, barriers, scale);
+    for (const parts of groups) {
+      if (parts.some((part) => selected.has(part.id))) {
+        for (const part of parts) {
+          selected.add(part.id);
+        }
+      }
+    }
+  }
   const plan = { ...source };
   if (options.replaceExisting !== false) {
-    plan.roads = skeletonRoads(source);
+    plan.roads = skeletonRoads(source, selected);
   }
-  const km = metresPerUnit(plan);
-  const scale = GAME_STREETS[plan.gameVersion];
-  const gap = scale.parallelGapM / km;
-  const data = terrain(project, km, options.terrainKind);
-  const hosts = plan.roads
-    .filter((r) => r.tier !== 'highway' && (!r.grade || r.grade === 'ground'))
-    .flatMap(segments);
-  const obstacles = barriers(plan);
-  const added = new Map<RoadFeature, Map<number, Point2D[]>>();
+  const existing = new Set(plan.roads.map(owner));
+  const targets = coastParts(
+    source.zones.filter((z) => (!selected || selected.has(z.id)) && !existing.has(z.id)),
+    km,
+    data,
+  );
+  const geometry = derivePlanGeometry(plan);
+  const obstacles = streetBarriers(plan, geometry, project);
+  const barriers = new SpatialIndex<Barrier>();
+  for (const o of obstacles) {
+    barriers.add(o.a, o.b, o, o.gap);
+  }
+  const tracks = railTracks(plan, project);
+  const ground = geometry.roads.filter((r) => !r.grade || r.grade === 'ground');
   const ids = new Set(
     [
       ...plan.roads,
       ...plan.zones,
-      ...plan.interchanges,
       ...plan.transit,
       ...plan.notes,
+      ...plan.interchanges,
       ...(plan.landmarks ?? []),
-    ].map((r) => r.id),
+    ].map((f) => f.id),
   );
-  const roads: RoadFeature[] = [];
-  const collectors: RoadFeature[] = [];
-  // 保留模式下已生成的整组街道不再二次布设，手绘支路仍可作为接入骨架。
-  const retained = new Set(
-    plan.roads.filter((r) => r.tier === 'local').map((r) => r.id.replace(/-\d+$/, '')),
-  );
+  const generated = new Map<RoadFeature, Site>();
   const stats: StreetStats = {
     generated: 0,
-    byStyle: {
-      grid: 0,
-      waterfront: 0,
-      organic: 0,
-      campus: 0,
-    },
+    byStyle: { grid: 0, waterfront: 0, organic: 0, campus: 0 },
     byZone: [],
   };
-  for (const [zone, parts] of coastParts(plan.zones)) {
-    if (!scale.pitchM[zone.category]) {
+  const reserved = new Map<string, Line>();
+  const base = streetGraph(ground);
+  for (const n of base.nodes) {
+    const indices = new Set(n.edges.map((e) => e.index));
+    if (indices.size < 2) {
+      continue;
+    }
+    for (const index of indices) {
+      const r = ground[index]!;
+      if (r.tier === 'arterial') {
+        const list = reserved.get(r.id) ?? [];
+        list.push(n);
+        reserved.set(r.id, list);
+      }
+    }
+  }
+  const serial = new Map<string, number>();
+  for (const parts of flatClusters(targets, data, km, obstacles, scale)) {
+    const zone = parts[0]!;
+    const pitch = scale.pitchM[zone.category];
+    if (!pitch) {
       continue;
     }
     const bounds = polygonInfo(zone.polygon);
-    for (const part of parts) {
-      if (part === zone) {
-        continue;
-      }
+    for (const part of parts.slice(1)) {
       const box = polygonInfo(part.polygon);
-      bounds.area += box.area;
       bounds.minX = Math.min(bounds.minX, box.minX);
       bounds.maxX = Math.max(bounds.maxX, box.maxX);
       bounds.minY = Math.min(bounds.minY, box.minY);
       bounds.maxY = Math.max(bounds.maxY, box.maxY);
     }
-    const { minX, minY, maxX, maxY } = bounds;
-    const lo = { x: minX, y: minY };
-    const hi = { x: maxX, y: maxY };
-    const coast = parts.some((part) => nearWater(part, km, data.wet));
-    const style = styleFor(zone, coast);
+    if (parts.length > 1) {
+      bounds.center = {
+        x: (bounds.minX + bounds.maxX) * LAYOUT.midpoint,
+        y: (bounds.minY + bounds.maxY) * LAYOUT.midpoint,
+      };
+    }
+    const lo = { x: bounds.minX, y: bounds.minY },
+      hi = { x: bounds.maxX, y: bounds.maxY };
+    const near = (points: Line): boolean =>
+      points.some((p, i) => i > 0 && overlaps(lo, hi, points[i - 1]!, p, STREET.frontageM / km));
+    const hosts = ground.filter((r) => r.tier !== 'highway' && near(r.points));
+    const styles = parts.map((z) => styleFor(z, nearWater(z, km, data.wet), km, data));
+    let style = styles[0]!;
+    if (styles.includes('grid')) {
+      style = 'grid';
+    } else if (styles.includes('waterfront')) {
+      style = 'waterfront';
+    }
     const site: Site = {
+      zone,
+      waterfront: styles.includes('waterfront'),
+      areas: project?.developmentAreas,
       style,
       parts,
       bounds,
-      gap,
-      scale,
-      zone,
+      km,
       data,
-      hosts: hosts.filter((s) => overlaps(lo, hi, s.a, s.b, gap)),
-      obstacles: obstacles.filter((s) => overlaps(lo, hi, s.a, s.b, s.gap)),
+      hosts,
+      barriers,
+      tracks: tracks.filter(near),
+      highways: ground.filter((r) => r.tier === 'highway' && near(r.points)).map((r) => r.points),
+      pitch,
+      coastM: scale.coastStartM,
+      minimum: options.minimumLength ?? scale.minimumM / km,
     };
-    const count: StreetStats['byZone'][number] = {
-      id: zone.id,
-      name: zone.name,
-      style,
-      generated: 0,
-    };
-    if (parts.length > 1) {
-      count.partIds = parts.map((part) => part.id);
+    if (site.tracks.length && parts.some((z) => z.category === 'residential_high')) {
+      site.pitch = scale.pitchM.residential_high!;
     }
-    stats.byZone.push(count);
-    if (
-      parts.some((part) => retained.has('local-' + part.id)) ||
-      (!site.hosts.length && style !== 'campus')
-    ) {
+    if (styles.every((s) => s === 'waterfront')) {
+      site.pitch = [scale.gardenM + LAYOUT.localWidthM, pitch[1]];
+    }
+    for (const [index, part] of parts.entries()) {
+      stats.byZone.push({ id: part.id, name: part.name, style: styles[index]!, generated: 0 });
+    }
+    if (!hosts.length) {
       continue;
     }
-    const routes = layout(site, style, coast, km);
-    const candidates = routes.flatMap((route) => clip(route, site));
-    const threshold = options.minimumLength ?? scale.minimumM / km;
-    let paths = connected(plan, site, candidates, threshold);
-    if (!paths.size && style === 'campus') {
-      const access = approach(plan, site, routes, hosts, obstacles);
-      if (access) {
-        const { host, road } = access;
-        site.hosts.push(...segments(road));
-        paths = connected(
-          plan,
-          site,
-          routes.flatMap((r) => clip(r, site)),
-          threshold,
-        );
-        if (paths.size) {
-          collectors.push(road);
-          const entries = added.get(host.road) ?? new Map<number, Point2D[]>();
-          const point = road.points[0]!;
-          if (
-            distance(point, host.a) > STREET.epsilon &&
-            distance(point, host.b) > STREET.epsilon
-          ) {
-            entries.set(host.index, [...(entries.get(host.index) ?? []), point]);
-            added.set(host.road, entries);
+    for (const run of solve(site, reserved)) {
+      if (
+        (options.minimumLength !== undefined || (!run.route.bridge && style !== 'organic')) &&
+        run.points.reduce((s, p, i) => s + (i && distance(p, run.points[i - 1]!)), 0) < site.minimum
+      ) {
+        continue;
+      }
+      let owners = parts;
+      if (
+        style === 'waterfront' &&
+        parts.every(
+          (p) =>
+            p.phase === zone.phase &&
+            p.districtId === zone.districtId &&
+            p.category === zone.category &&
+            p.style === zone.style,
+        )
+      ) {
+        owners = [zone];
+      }
+      for (const piece of ownership(run.points, owners)) {
+        const z = piece.zone;
+        let prefix = 'local-',
+          kind = '支路';
+        if (run.route.major || run.bridge) {
+          prefix = 'collector-auto-';
+          kind = '集散路';
+        }
+        const stem = prefix + z.id + '-';
+        let number = serial.get(stem) ?? 0;
+        do {
+          number++;
+        } while (ids.has(stem + number));
+        serial.set(stem, number);
+        ids.add(stem + number);
+        const road = localStreet(stem + number, z.name + kind + number, piece.points);
+        road.phase = z.phase;
+        road.curve = run.route.curve;
+        if (run.route.major || run.bridge) {
+          road.tier = 'collector';
+          road.lanes = ROAD_WIDTH_M.standardLanes.collector;
+          if (run.route.bridge) {
+            road.lanes = STREET.corridorLanes;
           }
         }
-      }
-    }
-    const skinny = !coast && Math.min(maxX - minX, maxY - minY) * km < STREET.skinnyM;
-    if (
-      style === 'waterfront' &&
-      (skinny ||
-        ![...paths].some(
-          ([s, q]) => s.curve === 'spline' && lengthOf(q) * km >= STREET.coastLengthM,
-        ))
-    ) {
-      // 自然岸线上的首末观景路可能刚好遇到缺口，改从弧上可达的最近节点回接。
-      if (coast) {
-        const links: Street[] = [];
-        for (const s of candidates) {
-          s.links = [];
-          if (s.curve !== 'spline' || lengthOf(s.points) * km < STREET.coastLengthM) {
-            continue;
-          }
-          for (const row of [s.points, s.points.slice().reverse()]) {
-            // 从岸线裁剪端沿弧内退，避免在相邻片区的共边上留下半个路口。
-            const span = distance(row[0]!, row[1]!);
-            const end = mix(
-              row[0]!,
-              row[1]!,
-              Math.min(STREET.midpoint, STREET.controlGapM / km / span),
-            );
-            const access = gate(site, [end], km);
-            if (access && lengthOf(access.points) * km < STREET.gateSearchM) {
-              links.push(...clip(access, site));
-            }
-          }
+        if (run.bridge) {
+          road.grade = 'elevated';
+          road.note = LAYOUT.bridgeNote;
         }
-        paths = connected(plan, site, [...candidates, ...links], threshold);
-      }
-      const strip = coastalStrip(site, km).flatMap((r) => clip(r, site));
-      for (const street of strip) {
-        landings(site, street, km);
-      }
-      const inland = connected(plan, site, strip, threshold);
-      const span = Math.max(maxX - minX, maxY - minY);
-      const follows = [...paths].some(
-        ([s, q]) => s.curve === 'spline' && lengthOf(q) >= span * STREET.contourFraction,
-      );
-      if ((skinny && inland.size) || (!follows && inland.size > paths.size)) {
-        paths = inland;
-      }
-    }
-    const businessPark =
-      style === 'campus' && (zone.category === 'industrial' || zone.category === 'office');
-    if (
-      (paths.size <= STREET.sparseCount || businessPark) &&
-      zone.category !== 'university' &&
-      site.hosts.length
-    ) {
-      // 园区保留出入口与内环，在环内按实际用途加密。其余稀疏片区试排居中的正交街坊。
-      const alternate = { ...site, style: 'grid' as const };
-      const axis = longAxis(zone);
-      let rows: Route[] = [];
-      if (businessPark && paths.size) {
-        for (const [street, line] of paths) {
-          if (closed(line)) {
-            rows.push(...grid({ ...zone, polygon: line }, axis, km, scale, true));
-          }
-          if (closed(line) || street.links.some((link) => 'road' in link.other)) {
-            rows.push(street);
-          }
+        if (run.route.role === 'tail') {
+          road.note = STREET.tailNote;
         }
-      } else {
-        rows = grid(zone, axis, km, scale, true);
-      }
-      const extra = connected(
-        plan,
-        alternate,
-        rows.flatMap((r) => clip(r, alternate)),
-        threshold,
-      );
-      if (extra.size > paths.size) {
-        paths = extra;
+        generated.set(road, site);
       }
     }
-    let index = 0;
-    for (const [street, points] of paths) {
-      let id: string;
+  }
+  const roads = finalize(plan, generated);
+  if (!selected && roads.length && options.replaceExisting !== false) {
+    const derived = derivePlanGeometry({ ...plan, roads: plan.roads.concat(roads) }).roads;
+    const elevated: RoadFeature[] = derived.filter((r) => r.grade === 'elevated');
+    for (const link of highwayLinks(derived, km, data)) {
+      const start = derived[link.from]!,
+        end = derived[link.to]!;
+      const id = owner(start)!;
+      const stem = 'collector-auto-' + id + '-';
+      let ordinal = serial.get(stem) ?? 0;
       do {
-        id = 'local-' + zone.id + '-' + ++index;
-      } while (ids.has(id));
-      ids.add(id);
-      const road = localStreet(id, zone.name + '支路' + index, points);
-      road.curve = street.curve;
-      roads.push(road);
-      for (const { point, other } of street.links) {
-        if ('road' in other && point !== other.a && point !== other.b) {
-          const entries = added.get(other.road) ?? new Map<number, Point2D[]>();
-          const list = entries.get(other.index) ?? [];
-          list.push(point);
-          entries.set(other.index, list);
-          added.set(other.road, entries);
-        }
+        ordinal++;
+      } while (ids.has(stem + ordinal));
+      ids.add(stem + ordinal);
+      const bridge = localStreet(stem + ordinal, start.name + '跨高速联络桥', link.points);
+      bridge.tier = 'collector';
+      bridge.lanes = STREET.corridorLanes;
+      bridge.grade = 'elevated';
+      bridge.phase = start.phase;
+      if (end.phase && (!bridge.phase || end.phase > bridge.phase)) {
+        bridge.phase = end.phase;
       }
+      if (roadConflicts([...elevated, bridge], km).some((hit) => hit.second === elevated.length)) {
+        continue;
+      }
+      elevated.push(bridge);
+      roads.push(bridge);
     }
-    count.generated = paths.size;
-    stats.byStyle[style] += paths.size;
+  }
+  const counts = new Map(stats.byZone.map((row) => [row.id, row]));
+  for (const road of roads) {
+    const row = counts.get(owner(road)!)!;
+    row.generated++;
+    stats.byStyle[row.style]++;
   }
   stats.generated = roads.length;
-  if (collectors.length) {
-    stats.accessCollectors = collectors.map((r) => r.id);
-  }
-  const updatedPlan = {
-    ...plan,
-    roads: [...plan.roads.concat(collectors).map((r) => splitRoad(r, added.get(r))), ...roads],
-  };
+  stats.accessCollectors = roads.filter((r) => r.tier === 'collector').map((r) => r.id);
+  const updatedPlan = { ...plan, roads: insertHosts(plan, roads).concat(roads) };
   return { roads, updatedPlan, stats };
 }

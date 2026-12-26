@@ -135,6 +135,26 @@ namespace SkylinesMapPlanner.Core.Tests
             Assert.Equal(0L, Measure(scene, lines, rings));
         }
 
+        /// <summary>阶段切换只在建场景时付费，预热后的视口迭代仍然不分配。</summary>
+        [Fact]
+        public void PhasedViewportDoesNotAllocate()
+        {
+            var plan = LargeMap();
+            foreach (var road in plan.Roads)
+            {
+                if (road.Tier == "local")
+                {
+                    road.Phase = MapPlan.LastPhase;
+                }
+            }
+            var scene = OverlayGeometry.Build(plan, new LayerVisibility(), MapPlan.FirstPhase);
+            var lines = new List<int>();
+            var rings = new List<int>();
+            Assert.NotEmpty(scene.Segments);
+            Measure(scene, lines, rings);
+            Assert.Equal(0L, Measure(scene, lines, rings));
+        }
+
         private static long Measure(OverlayScene scene, List<int> lines, List<int> rings)
         {
             long before = GC.GetAllocatedBytesForCurrentThread();

@@ -14,7 +14,7 @@ import { drawGeoJsonOverlay } from '../core/renderer-overlays';
 import { colors, probeAt } from '../core/terrain/analysis';
 import { atUV, type Relief } from '../core/terrain/grid';
 import { shade } from '../core/terrain/shading';
-import { connectionSchema, type Project } from '../core/schema';
+import { phaseSchema, connectionSchema, type Project } from '../core/schema';
 import { drawWindField, drawResourceHeatmap, resourceChannels } from '../core/survey-overlay';
 import { describeWindDirection, type WindSurvey } from '../core/survey';
 import type { MapPlan, Point2D } from '../types/planner';
@@ -60,6 +60,7 @@ export const reviewSchema = z
     out: z.string().min(1),
     resource: z.enum([...resourceChannels, 'all']).optional(),
     wind: z.boolean().optional(),
+    maxPhase: phaseSchema.optional(),
     view: z.enum(['survey', 'plan', 'crop']).optional(),
     size: z.union([z.literal(layout.base), z.literal(layout.high)]).optional(),
     region: regionSchema.optional(),
@@ -192,7 +193,12 @@ function terrainImage(relief: Relief, spanM: number, viewport: Frame, side: numb
  * 在独立透明画布调用完整规划渲染器，隔离其清屏操作。矢量按输出分辨率直接放大。
  * @throws 规划绘图失败时抛出画布错误。
  */
-function planImage(project: Project, viewport: Frame, size: number): Canvas {
+function planImage(
+  project: Project,
+  viewport: Frame,
+  size: number,
+  maxPhase?: Options['maxPhase'],
+): Canvas {
   const canvas = createCanvas(size, size);
   const ctx = canvas.getContext('2d');
   const ratio = size / layout.base;
@@ -218,6 +224,10 @@ function planImage(project: Project, viewport: Frame, size: number): Canvas {
       ...i,
       position: projectPoint(i.position),
     })),
+    landmarks: source.landmarks?.map((m) => ({
+      ...m,
+      position: projectPoint(m.position),
+    })),
     notes: source.notes.map((n) => ({
       ...n,
       position: projectPoint(n.position),
@@ -228,6 +238,7 @@ function planImage(project: Project, viewport: Frame, size: number): Canvas {
     })),
   };
   renderBlueprint(ctx as unknown as CanvasRenderingContext2D, plan, {
+    maxPhase,
     size: layout.map,
     layers: createDefaultLayers(),
     terrainImage: null,
@@ -461,7 +472,13 @@ export async function renderReview(
     drawWindField(context, survey.wind, viewport);
   }
   if (view !== 'survey') {
-    ctx.drawImage(planImage(project, viewport, size), 0, 0, layout.base, layout.base);
+    ctx.drawImage(
+      planImage(project, viewport, size, parsed.maxPhase),
+      0,
+      0,
+      layout.base,
+      layout.base,
+    );
   }
   ctx.restore();
   ctx.font = layout.font;

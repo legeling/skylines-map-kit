@@ -13,7 +13,7 @@ WORKSHOP_APP_ID="255710"
 WORKSHOP_ITEM_ID="3861079348"
 REPO_SLUG="legeling/skylines-map-kit"
 PREVIEW_FILE="${REPO_ROOT}/mods/cs1-companion/PreviewImage.png"
-DEFAULT_CHANGENOTE="v1.0.1: 32x32 zero-GC spatial index + frustum culling + altitude LOD (99.8%+ fewer draw segments), automatic ZH/EN localization, unified v1.0.1 version tag, duplicate-install guard, and 1:1 Workshop cover."
+DEFAULT_CHANGENOTE="v1.0.6: Smooth spline road curve rendering, 1-4 build phase filtering (P1 Start / P1-2 / P1-3 / All) in the floating panel, and unified v1.0.6 version tag."
 
 DRY_RUN="0"
 if [ "${1:-}" = "--dry-run" ]; then

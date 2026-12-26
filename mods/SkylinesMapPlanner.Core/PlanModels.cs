@@ -19,6 +19,7 @@ namespace SkylinesMapPlanner.Core
     /// <summary>道路控制点、方向及真实车道配置。</summary>
     public sealed class RoadFeature
     {
+        public int Phase;
         public string Id;
         public string Name;
         public string Note;
@@ -37,6 +38,7 @@ namespace SkylinesMapPlanner.Core
     /// <summary>立交锚点，使用原始规划位置。</summary>
     public sealed class InterchangeNode
     {
+        public int Phase;
         public string Id;
         public string Name;
         public string Note;
@@ -49,6 +51,7 @@ namespace SkylinesMapPlanner.Core
     public sealed class ZoneFeature
     {
         public string Id;
+        public string DistrictId;
         public string Name;
         public string Note;
         public string Category;
@@ -87,6 +90,7 @@ namespace SkylinesMapPlanner.Core
     /// <summary>施工批注及其定位点。</summary>
     public sealed class NotePin
     {
+        public int Phase;
         public string Id;
         public string Title;
         public string Detail;
@@ -97,6 +101,24 @@ namespace SkylinesMapPlanner.Core
     /// <summary>施工图的唯一数据源，坐标使用规划单位。</summary>
     public sealed class MapPlan
     {
+        public const int AllPhases = 0;
+        public const int FirstPhase = 1;
+        public const int LastPhase = 4;
+
+        /// <summary>只在选中方案时读取一次，避免界面轮询时逐帧遍历全图。</summary>
+        public bool HasPhasing
+        {
+            get
+            {
+                return Array.Exists(Roads, item => item.Phase > AllPhases)
+                    || Array.Exists(Interchanges, item => item.Phase > AllPhases)
+                    || Array.Exists(Zones, item => item.Phase > AllPhases)
+                    || Array.Exists(Transit, item => item.Phase > AllPhases)
+                    || Array.Exists(Notes, item => item.Phase > AllPhases)
+                    || Array.Exists(Landmarks, item => item.Phase > AllPhases);
+            }
+        }
+
         public string SchemaVersion;
         public string Title;
         public string Summary;

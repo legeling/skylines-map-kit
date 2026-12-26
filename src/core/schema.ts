@@ -1,3 +1,4 @@
+import { validPath } from './plan-geometry';
 import { cartoFrameSchema } from './carto/reference';
 import { categorySchema, librarySchema } from './model-spec';
 import { surveySchema, waterSurfaceSchema } from './survey';
@@ -78,6 +79,7 @@ export const planSchema = z
     roads: z.array(
       z.strictObject({
         ...feature,
+        phase: phaseSchema.optional(),
         tier: z.enum(['highway', 'arterial', 'collector', 'local']),
         lanes: z.number().int().positive().optional(),
         curve: roadCurveSchema.optional(),
@@ -93,6 +95,7 @@ export const planSchema = z
     interchanges: z.array(
       z.strictObject({
         ...feature,
+        phase: phaseSchema.optional(),
         kind: interchangeKindSchema,
         size: interchangeSizeSchema.optional(),
         position: point,
@@ -101,6 +104,7 @@ export const planSchema = z
     zones: z.array(
       z.strictObject({
         ...feature,
+        districtId: label.optional(),
         category: categorySchema,
         style: zoneStyleSchema.optional(),
         phase: phaseSchema.optional(),
@@ -136,6 +140,7 @@ export const planSchema = z
         title: label,
         detail: label,
         position: point,
+        phase: phaseSchema.optional(),
         severity: z.enum(['info', 'tip', 'warning']),
       }),
     ),
@@ -278,8 +283,22 @@ const landscapeSchema = z.strictObject({
     .optional(),
   modified: z.boolean().optional(),
 });
+export const developmentAreasSchema = z
+  .array(
+    z.strictObject({
+      id: label,
+      name: label,
+      polygon: planSchema.shape.zones.element.shape.polygon.refine(
+        (points) => validPath(points, true),
+        '开发边界须为简单多边形',
+      ),
+    }),
+  )
+  .refine((areas) => new Set(areas.map((a) => a.id)).size === areas.length, '开发范围 ID 重复');
+
 export const projectSchema = z
   .strictObject({
+    developmentAreas: developmentAreasSchema.optional(),
     landscape: landscapeSchema.optional(),
     mapId: mapIdSchema.optional(),
     projectName: z.string().trim().min(1).max(80).optional(),

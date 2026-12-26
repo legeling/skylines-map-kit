@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { z } from 'zod';
 import { Files, mode, patch, revise, selection, size } from './files';
 import { defaultPort, bridge, push } from './bridge';
-import { planSchema } from '../core/schema';
+import { planSchema, phaseSchema } from '../core/schema';
 import { SAMPLE_PRESETS } from '../core/presets';
 import { buildPlanningPrompt, PLANNER_SYSTEM_PROMPT } from '../core/prompt-builder';
 import { generateMapPlanViaAi } from '../core/ai-client';
@@ -42,7 +42,7 @@ probe-map <file> (--point x,y | --line "x1,y1;x2,y2" | --polygon "x1,y1;x2,y2;x3
 generate-districts <project.json> --seeds seeds.json --out planned.json [--no-preserve-locked] [--no-road-barriers]
 generate-streets <project.json> --out planned.json [--minimum-length N] [--keep-existing]
 audit-plan <file> [--mode default|masterplan] [--terraforming conservative|active] [--out audit.json]
-render-review <file> --out review.png [--resource oil|ore|fertile|fish|all] [--wind] [--view survey|plan|crop] [--size 1024|2048] [--region x1,y1,x2,y2]
+render-review <file> --out review.png [--resource oil|ore|fertile|fish|all] [--wind] [--view survey|plan|crop] [--phase 1|2|3|4] [--size 1024|2048] [--region x1,y1,x2,y2]
 import-cok map.cok --out project.json
 extract-native-roads <project.json> [--out seeded.json]
 map-export project.json --mode kit|height|world --out city.zip|heightmap.png|worldmap.png
@@ -52,8 +52,9 @@ patch <plan-or-project.json> --ops ops.json --out edited.json
 prompt | generate --out new.json [--model gpt-4.1] [--base URL] [--image map.png]
   [--game cs2|cs1] [--style balanced|transit_first|grid_metro|scenic_clusters]
   [--terrain TEXT] [--wind TEXT] [--extra TEXT] [--geo map.geojson]
-render plan.json --mode cs2|cs1|showcase|calibration --out map.png [--size 2048|4096]
-  [--sheet masterplan|traffic|industry|civic] (showcase only)
+poster plan.json --sheet plan [--roads-only] --out plan.png [--region x1,y1,x2,y2] [--size 2048|4096]
+render plan.json --mode cs2|cs1|showcase|calibration --out map.png [--phase 1|2|3|4] [--size 2048|4096]
+  [--sheet masterplan|traffic|industry|civic|plan] (showcase only)
   [--layers highways,arterials,zones,transit,notes] [--image map.png] [--geo map.geojson]
 send-to-game <plan-or-project.json> [--dir DIR] [--map-id ID] [--name SLUG]
 bundle-schema [--out schema.json] | bundle-check bundle.json
@@ -148,6 +149,8 @@ async function main(): Promise<void> {
       connections: str,
       mode: str,
       sheet: str,
+      'roads-only': { type: 'boolean' },
+      phase: str,
       size: str,
       layers: str,
       image: str,
@@ -184,6 +187,9 @@ async function main(): Promise<void> {
       name: str,
     },
   });
+  if (v['roads-only'] && (command !== 'poster' || v.sheet !== 'plan')) {
+    throw new Error('--roads-only 仅适用于 poster --sheet plan');
+  }
   if (!command || v.help || command === 'help') {
     console.log(help);
     return;
@@ -228,10 +234,18 @@ async function main(): Promise<void> {
     return;
   }
   // 官网命令在此之前分发，缺少原生绘图库时仍可登录和发布。
-  const { template, nodeIO, pack, extract, packOptions, unpackOptions } = await import('./exchange');
+  const { template, nodeIO, pack, extract, packOptions, unpackOptions } =
+    await import('./exchange');
   const { promptSpec, saveDistricts, saveStreets } = await import('./plan-ops');
   const { saveNativeRoads, sendPlanToGame } = await import('./game-io');
   const { planningProject, renderReview, reviewSchema } = await import('./review');
+  let maxPhase;
+  if (v.phase !== undefined) {
+    if (command !== 'render' && command !== 'poster' && command !== 'render-review') {
+      throw new Error('--phase 仅用于 render、poster 和 render-review');
+    }
+    maxPhase = phaseSchema.parse(Number(v.phase));
+  }
   const files = new Files();
   const output = async (data: unknown): Promise<void> => {
     console.log(v.out ? await files.save(v.out, data) : JSON.stringify(data));
@@ -388,6 +402,7 @@ async function main(): Promise<void> {
       out: v.out,
       size: v.size && Number(v.size),
       view: v.view,
+      maxPhase,
       resource: v.resource,
       wind: v.wind,
       region: region(v.region),
@@ -449,21 +464,39 @@ async function main(): Promise<void> {
     console.log(JSON.stringify({ path: await files.save(v.out, nextDoc) }));
     return;
   }
-  if (command === 'render') {
-    const target = mode.parse(v.mode ?? 'cs2');
+  if (command === 'render' || command === 'poster') {
+    let target = mode.parse(v.mode ?? 'cs2');
+    if (command === 'poster') {
+      target = 'showcase';
+    }
     let defaultName = target + '.png';
     if (target === 'cs1') {
       defaultName = 'overlay.png';
     }
     const out = v.out ?? defaultName;
+    // 文件读取层仍按完整工程校验。阶段只随本次绘图副本传递，不写回源文件。
+    const through = maxPhase;
+    class RenderFiles extends Files {
+      /**
+       * 复用既有文件渲染入口，保留完整路网供展板与施工图取锚点。
+       * @throws 源工程校验失败时透传原始错误。
+       */
+      override async document(path: string): ReturnType<Files['document']> {
+        const doc = await super.document(path);
+        const plan = { ...doc.plan, maxPhase: through };
+        return { ...doc, plan };
+      }
+    }
     console.log(
       JSON.stringify(
-        await files.render({
+        await new RenderFiles().render({
           file,
           out,
           size: size.parse(Number(v.size ?? 2048)),
           mode: target,
+          roadsOnly: v['roads-only'],
           sheet: posterSheetSchema.optional().parse(v.sheet),
+          region: region(v.region),
           layers: selection.optional().parse(v.layers?.split(',')),
           image: v.image,
           geo: v.geo,

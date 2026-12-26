@@ -821,6 +821,13 @@ namespace SkylinesMapPlanner.CS2
                     ShowOverlay = Session.Layers.Visible;
                     version++;
                     return;
+                case PlannerUISystem.PhaseKey:
+                    if (int.TryParse(value, out int phase) && phase >= MapPlan.AllPhases && phase <= MapPlan.LastPhase)
+                    {
+                        Session.SetVisiblePhase(phase);
+                        version++;
+                    }
+                    return;
                 case nameof(LevelAll): LevelAll = true; return;
                 case nameof(LevelGround): LevelGround = true; return;
                 case nameof(LevelUnderground): LevelUnderground = true; return;

@@ -76,8 +76,8 @@ namespace SkylinesMapPlanner.Core.Tests
             Assert.Contains("display both high-resolution previews directly in your final reply", en);
             foreach (string prompt in new[] { zh, en })
             {
-                Assert.Contains("smp render planned.json --mode showcase --sheet master --out masterplan-overview.png", prompt);
-                Assert.Contains("smp review planned.json --region", prompt);
+                Assert.Contains("smp render planned.json --mode showcase --sheet masterplan --out masterplan-overview.png", prompt);
+                Assert.Contains("smp render-review planned.json --view crop --region", prompt);
                 Assert.Contains("--out starter-detail.png", prompt);
             }
             Assert.Contains("skills/" + game + "-map-planner/SKILL.md", en);
@@ -194,7 +194,7 @@ namespace SkylinesMapPlanner.Core.Tests
         public void VersionAndDuplicateInstallWarning()
         {
             Assert.Matches(@"^\d+\.\d+\.\d+$", PlannerText.ModVersion());
-            Assert.Equal("1.0.5", PlannerText.ModVersion());
+            Assert.Equal("1.0.6", PlannerText.ModVersion());
             PlannerText warning = PlannerText.DuplicateInstallWarning(2);
             Assert.Contains("2", warning.Get(true));
             Assert.Contains("重复", warning.Get(true));

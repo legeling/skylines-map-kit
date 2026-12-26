@@ -1,10 +1,30 @@
+import { HILL, sharedEdges, slopeAt, streetGrade } from './terrain-streets';
+import { streetGraph, pointKey, mix, distance } from './street-graph';
+import { railTracks, roadConflicts } from './street-skeleton';
+import { streetBarriers, intrudes } from './streets';
 import { z } from 'zod';
 import { GAME_GRID, metresPerUnit } from '../scale';
 import { measureNativeAlignment } from './native-roads';
-import { derivePlanGeometry, type DerivedRoad } from '../plan-geometry';
+import { hasPhasing, PHASES, visibleAtPhase } from './phases';
+import {
+  derivePlanGeometry,
+  districtGroups,
+  deriveTransitPath,
+  onZoneEdge,
+  type DerivedRoad,
+} from '../plan-geometry';
 import type { Junction } from '../interchanges';
 import { placeAsset } from '../assets';
-import type { Point2D, RoadFeature, ZoneFeature, ZoneCategory } from '../../types/planner';
+import type {
+  Point2D,
+  RoadFeature,
+  Phase,
+  RoadTier,
+  TransitFeature,
+  TransitMode,
+  ZoneFeature,
+  ZoneCategory,
+} from '../../types/planner';
 import { pointInPolygon, projectPoint } from '../geometry-edit';
 import { isWet, atUV, toMetres } from '../terrain/grid';
 import {
@@ -34,6 +54,7 @@ import {
 import { describeWindDirection, type WindSurvey } from '../survey';
 
 const FRONTAGE = Object.freeze({
+  sharedLengthM: 300,
   urban: new Set<ZoneCategory>([
     'residential_low',
     'residential_medium',
@@ -61,6 +82,26 @@ const WATERWAY = Object.freeze({
   maxPortNavGapM: 350,
 });
 
+const ALIGNMENT = Object.freeze({
+  gateways: new Set<ZoneCategory>(['port', 'airport', 'rail_hub', 'university']),
+  hardTurn: 40,
+  rightAngle: 90,
+  tolerance: 15,
+  significant: 5,
+  maxCorners: 6,
+  minCorners: 3,
+  railTurn: 60,
+  railJoinTurn: 45,
+  railJoinDegree: 2,
+  railEndpointTolerance: 1e-3,
+  degrees: 180 / Math.PI,
+  repeat: 1e-8,
+});
+
+const RAIL_MODES = Object.freeze(
+  new Set<TransitMode>(['train', 'freight_rail', 'metro', 'monorail']),
+);
+
 const limits = Object.freeze({
   waterPct: 8,
   parkWaterPct: 35,
@@ -83,18 +124,14 @@ const limits = Object.freeze({
   crossing: /桥|跨江|隧道|bridge|tunnel/i,
 });
 const master = Object.freeze({
-  minCoverage: 75,
-  goalCoverage: 85,
-  minDeveloped: 35,
   minResourcePct: 20,
   hotspotAreaPct: 1,
   plumeHalfWidth: 18,
   plumeSpread: 0.15,
   windComponents: 2,
   accessGap: lattice.step / 2,
-  minTransit: 2,
   shoreLength: 8,
-  pollution: new Set<ZoneCategory>(['industrial', 'oil', 'power']),
+  pollution: new Set<ZoneCategory>(['industrial', 'oil', 'ore', 'power']),
   sensitive: new Set<ZoneCategory>([
     'residential_low',
     'residential_medium',
@@ -105,7 +142,6 @@ const master = Object.freeze({
   housing: ['residential_low', 'residential_medium', 'residential_high'] as const,
   cs1Housing: ['residential_low', 'residential_high'] as const,
   utilities: ['power', 'water_supply', 'sewage'] as const,
-  facilities: ['airport', 'university', 'rail_hub'] as const,
 });
 export const auditModeSchema = z.enum(['default', 'masterplan']);
 export const terraformingSchema = z.enum(['conservative', 'active']);
@@ -136,9 +172,24 @@ export interface AuditReport {
     zones: number;
     roads: number;
     interchanges: number;
+    logicalDistricts: number;
+    roadLengthByTierM: Record<RoadTier, number>;
+    transitLengthM: number;
+    landUseSharePct: Record<
+      'residential' | 'commercial' | 'office' | 'industrial' | 'green' | 'other',
+      number
+    >;
     roadLengthM: number;
     overWaterM: number | null;
     crossings: { featureId: string; overWaterM: number }[] | null;
+    localGradeOver6M: number | null;
+    localGradeOver8M: number | null;
+    collectorGradeOver8M: number | null;
+    groundGradeOver8M: number | null;
+    arterialMinJunctionGapM: number | null;
+    arterialAccessMinGapM: number | null;
+    localDirectToArterial: number;
+    railBridges: number;
     steepM: number | null;
     components: number;
   };
@@ -209,7 +260,7 @@ function checkLand(d: District, data: SurveyData, active: boolean, out: AuditFin
       ),
     );
   }
-  if (steepPct === null || steepPct <= limits.slopeWarningPct) {
+  if (isGreen(zone.category) || steepPct === null || steepPct <= limits.slopeWarningPct) {
     return;
   }
   severity = 'warning';
@@ -368,9 +419,29 @@ function checkRoute(
   metrics: AuditReport['metrics'],
   out: AuditFinding[],
 ): void {
+  const { relief } = data;
+  if (
+    (!road.grade || road.grade === 'ground') &&
+    relief &&
+    metrics.localGradeOver6M !== null &&
+    metrics.localGradeOver8M !== null
+  ) {
+    const grade = streetGrade(road.points, data.spanM / units.side, ({ x, y }) =>
+      toMetres(relief, atUV(relief, x / units.side, y / units.side)),
+    );
+    metrics.groundGradeOver8M = (metrics.groundGradeOver8M ?? 0) + grade.over8M;
+    if (road.tier === 'local') {
+      metrics.localGradeOver6M += grade.over6M;
+      metrics.localGradeOver8M += grade.over8M;
+    }
+    if (road.tier === 'collector') {
+      metrics.collectorGradeOver8M = (metrics.collectorGradeOver8M ?? 0) + grade.over8M;
+    }
+  }
   const route = measureRoute(data, road.points);
   const { lengthM, overWaterM, steepM, maxGradePct } = route;
   metrics.roadLengthM += lengthM;
+  metrics.roadLengthByTierM[road.tier] += lengthM;
   const note = road.note ?? '';
   if (overWaterM !== null && metrics.overWaterM !== null) {
     metrics.overWaterM += overWaterM;
@@ -427,72 +498,228 @@ function checkRoute(
 }
 
 /**
- * 判断规划折线是否共点或相交，共线时用投影检查端点落在线段内部的情况。
+ * 跨层投影不构成平交。坡道换层要求首尾共点，立交接臂由派生结果单独加入。
  * @throws 无。
  */
-function connected(a: Point2D[], b: Point2D[]): boolean {
-  for (let i = 1; i < a.length; i++) {
-    for (let j = 1; j < b.length; j++) {
-      if (intersection(a[i - 1]!, a[i]!, b[j - 1]!, b[j]!) !== null) {
+function connected(a: RoadFeature, b: RoadFeature): boolean {
+  const left = a.points;
+  const right = b.points;
+  if ((a.grade ?? 'ground') !== (b.grade ?? 'ground')) {
+    return [left[0]!, left.at(-1)!].some((p) =>
+      [right[0]!, right.at(-1)!].some((q) => p.x === q.x && p.y === q.y),
+    );
+  }
+  for (let i = 1; i < left.length; i++) {
+    for (let j = 1; j < right.length; j++) {
+      if (intersection(left[i - 1]!, left[i]!, right[j - 1]!, right[j]!) !== null) {
         return true;
       }
     }
   }
   return (
-    a.some((p) => nearestRoad(p, [b], 1).distanceM === 0) ||
-    b.some((p) => nearestRoad(p, [a], 1).distanceM === 0)
+    left.some((p) => (nearestRoad(p, [right], 1).distanceM ?? Infinity) <= ALIGNMENT.repeat) ||
+    right.some((p) => (nearestRoad(p, [left], 1).distanceM ?? Infinity) <= ALIGNMENT.repeat)
   );
 }
 
+type Links = Map<DerivedRoad, Map<DerivedRoad, Phase | undefined>>;
+
 /**
- * 按平面交点遍历连通分量，多个互不连接的路网分别检查对外接入。
+ * 沿 X 扫描相交包围盒，提前建立一次全图邻接表。分期只切换边的开放时间。
  * @throws 无。
  */
-function components(
-  roads: RoadFeature[],
-  access: Set<RoadFeature>,
-  hasTargets: boolean,
-  out: AuditFinding[],
-): number {
-  const unseen = new Set(roads);
-  let count = 0;
-  for (const root of unseen) {
-    count++;
-    unseen.delete(root);
-    const group = new Set([root]);
-    for (const road of group) {
-      for (const other of unseen) {
-        if (connected(road.points, other.points)) {
-          group.add(other);
-          unseen.delete(other);
+function roadLinks(roads: DerivedRoad[], junctions: Junction[]): Links {
+  const graph: Links = new Map(roads.map((r) => [r, new Map()]));
+  const boxes = roads
+    .map((road) => {
+      const x = road.points.map((p) => p.x);
+      const y = road.points.map((p) => p.y);
+      return {
+        road,
+        minX: Math.min(...x),
+        maxX: Math.max(...x),
+        minY: Math.min(...y),
+        maxY: Math.max(...y),
+      };
+    })
+    .sort((a, b) => a.minX - b.minX);
+  for (const [i, a] of boxes.entries()) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const b = boxes[j]!;
+      if (b.minX > a.maxX + ALIGNMENT.repeat) {
+        break;
+      }
+      if (
+        a.minY > b.maxY + ALIGNMENT.repeat ||
+        b.minY > a.maxY + ALIGNMENT.repeat ||
+        !connected(a.road, b.road)
+      ) {
+        continue;
+      }
+      graph.get(a.road)!.set(b.road, undefined);
+      graph.get(b.road)!.set(a.road, undefined);
+    }
+  }
+  for (const { node, arms } of junctions) {
+    for (const a of arms) {
+      const neighbors = graph.get(a.road)!;
+      for (const b of arms) {
+        const earlier = (node.phase ?? 0) < (neighbors.get(b.road) ?? 0);
+        if (a.road !== b.road && (!neighbors.has(b.road) || earlier)) {
+          neighbors.set(b.road, node.phase);
         }
       }
     }
-    if ((group.size < roads.length || hasTargets) && ![...group].some((r) => access.has(r))) {
+  }
+  return graph;
+}
+
+/**
+ * 遍历累计可用的道路及换层接入边，未标期的旧要素始终可用。
+ * @throws 无。
+ */
+function components(graph: Links, through?: Phase): DerivedRoad[][] {
+  const unseen = new Set([...graph.keys()].filter((r) => visibleAtPhase(r.phase, through)));
+  const result: DerivedRoad[][] = [];
+  for (const root of unseen) {
+    unseen.delete(root);
+    const group = [root];
+    for (const road of group) {
+      for (const [other, phase] of graph.get(road)!) {
+        if (visibleAtPhase(phase, through) && unseen.delete(other)) {
+          group.push(other);
+        }
+      }
+    }
+    result.push(group);
+  }
+  return result;
+}
+
+/**
+ * 只有终局能连通、当前却缺少接出路径才是时序问题。没有外接测绘时检查未来才合拢的子网。
+ * @throws 无。
+ */
+function phaseNetworks(
+  graph: Links,
+  final: DerivedRoad[][],
+  access: Set<DerivedRoad>,
+  out: AuditFinding[],
+): void {
+  const owner = new Map<DerivedRoad, DerivedRoad[]>();
+  for (const group of final) {
+    for (const road of group) {
+      owner.set(road, group);
+    }
+  }
+  const external = new Set(final.filter((group) => group.some((r) => access.has(r))));
+  const reported = new Set<DerivedRoad>();
+  for (const phase of PHASES) {
+    const groups = components(graph, phase);
+    const seen = new Set<DerivedRoad[]>();
+    for (const group of groups) {
+      const whole = owner.get(group[0]!)!;
+      let missing = seen.has(whole);
+      seen.add(whole);
+      if (external.has(whole)) {
+        missing = !group.some((r) => access.has(r));
+      }
+      if (!missing || group.some((r) => reported.has(r))) {
+        continue;
+      }
+      const root = group[0]!;
+      reported.add(root);
       out.push(
         finding(
           root,
           root.points[0]!,
           'warning',
-          'isolated_network',
-          `该路网有 ${group.size} 条路，未发现与其他路网的接入节点`,
+          'phase_disconnected',
+          '截至第' + phase + '期，该路网仍需远期道路或立交才能接通。',
+          { phase },
         ),
       );
     }
   }
-  return count;
+}
+
+/**
+ * 只核对主干道两端的实际接路。相邻道路可能只在中段相交，换层还需共用端点。
+ * @throws 无。
+ */
+function checkArterialEnds(plan: Project['plan'], graph: Links, out: AuditFinding[]): void {
+  const hubs = new Set(plan.interchanges.map((node) => pointKey(node.position)));
+  const gateways = plan.zones.filter((zone) => ALIGNMENT.gateways.has(zone.category));
+  for (const [road, links] of graph) {
+    if (road.tier !== 'arterial' || road.grade === 'tunnel') {
+      continue;
+    }
+    const first = road.points[0]!;
+    const last = road.points.at(-1)!;
+    if (pointKey(first) === pointKey(last)) {
+      continue;
+    }
+    for (const { x, y } of [first, last]) {
+      const p = { x, y };
+      if (x === 0 || y === 0 || x === units.side || y === units.side || hubs.has(pointKey(p))) {
+        continue;
+      }
+      let branch: DerivedRoad | undefined;
+      for (const other of links.keys()) {
+        const line = other.points;
+        if ((road.grade ?? 'ground') === (other.grade ?? 'ground')) {
+          if ((nearestRoad(p, [line], 1).distanceM ?? Infinity) > ALIGNMENT.repeat) {
+            continue;
+          }
+        } else if (pointKey(p) !== pointKey(line[0]!) && pointKey(p) !== pointKey(line.at(-1)!)) {
+          continue;
+        }
+        if (other.tier === 'arterial' || other.tier === 'highway') {
+          branch = undefined;
+          break;
+        }
+        branch ??= other;
+      }
+      if (!branch) {
+        continue;
+      }
+      const atGateway = gateways.some(
+        ({ polygon }) =>
+          pointInPolygon(p, polygon) ||
+          polygon.some((a, i) => onZoneEdge(p, a, polygon[(i + 1) % polygon.length]!)),
+      );
+      if (atGateway) {
+        continue;
+      }
+      out.push(
+        finding(
+          road,
+          p,
+          'advisory',
+          'arterial_downgrade',
+          `「${road.name}」在「${branch.name}」处仅接集散道或支路。建议顺着车流方向延接至相邻主干道。若这里是港口、机场、车站或大学的入口，请标明门户用地和终点。`,
+          { otherId: branch.id, tier: branch.tier },
+        ),
+      );
+    }
+  }
 }
 
 /**
  * 检查高速节点到既有公路或公路外接的投影距离，以及立交到高速和既有公路的距离。
  * @throws 无，无参考道路时距离为空。
  */
-function checkTopology(project: Project, out: AuditFinding[]): number {
-  const { roads, interchanges } = project.plan;
+function checkTopology(
+  project: Project,
+  roads: DerivedRoad[],
+  junctions: Junction[],
+  out: AuditFinding[],
+): number {
+  const { interchanges } = project.plan;
   const existing = (project.geojson?.lines ?? []).filter(isRoad).map((line) => line.points);
   const exits = (project.geojson?.connections ?? []).filter((c) => c.kind === 'road');
   const highways = roads.filter((r) => r.tier === 'highway').map((r) => r.points);
-  const access = new Set<RoadFeature>();
+  const access = new Set<DerivedRoad>();
   const targets = [...existing, ...exits.map((c) => [c.position, c.position])];
   if (targets.length) {
     for (const road of roads) {
@@ -536,7 +763,360 @@ function checkTopology(project: Project, out: AuditFinding[]): number {
       );
     }
   }
-  return components(roads, access, targets.length > 0, out);
+  const graph = roadLinks(roads, junctions);
+  checkArterialEnds(project.plan, graph, out);
+  const final = components(graph);
+  for (const group of final) {
+    if ((group.length < roads.length || targets.length) && !group.some((r) => access.has(r))) {
+      const root = group[0]!;
+      out.push(
+        finding(
+          root,
+          root.points[0]!,
+          'warning',
+          'isolated_network',
+          '该路网有 ' + group.length + ' 条路，未发现与其他路网的接入节点',
+        ),
+      );
+    }
+  }
+  if (hasPhasing(project.plan)) {
+    // 纯规划缺少测绘外接点时，只把确实通到图幅边缘的道路作为对外锚点。
+    if (!targets.length) {
+      for (const road of roads) {
+        if (
+          [road.points[0]!, road.points.at(-1)!].some(
+            (p) => p.x === 0 || p.y === 0 || p.x === units.side || p.y === units.side,
+          )
+        ) {
+          access.add(road);
+        }
+      }
+    }
+    phaseNetworks(graph, final, access, out);
+    for (const { node, arms } of junctions) {
+      const late = arms.find(
+        (a) => a.road.tier === 'highway' && !visibleAtPhase(a.road.phase, node.phase),
+      );
+      if (late) {
+        out.push(
+          finding(
+            node,
+            node.position,
+            'warning',
+            'phase_interchange_dependency',
+            '立交先于接入高速「' + late.road.name + '」建设。',
+            { phase: node.phase! },
+          ),
+        );
+      }
+    }
+  }
+  return final.length;
+}
+
+/**
+ * 忽略共线插点，统计真正改变走向的顶点。闭环把首尾同一点只计算一次。
+ * @throws 无。
+ */
+function turns(points: Point2D[]): {
+  closed: boolean;
+  corners: { point: Point2D; angle: number }[];
+} {
+  const line = points.filter(
+    (p, i) => !i || Math.hypot(p.x - points[i - 1]!.x, p.y - points[i - 1]!.y) > ALIGNMENT.repeat,
+  );
+  const first = line[0];
+  const last = line.at(-1);
+  const closed =
+    !!first && !!last && Math.hypot(last.x - first.x, last.y - first.y) <= ALIGNMENT.repeat;
+  if (closed) {
+    line.pop();
+  }
+  const corners: { point: Point2D; angle: number }[] = [];
+  for (const [i, point] of line.entries()) {
+    if (!closed && (!i || i === line.length - 1)) {
+      continue;
+    }
+    const a = line[(i + line.length - 1) % line.length]!;
+    const b = line[(i + 1) % line.length]!;
+    const x = point.x - a.x;
+    const y = point.y - a.y;
+    const u = b.x - point.x;
+    const v = b.y - point.y;
+    const angle = Math.abs(Math.atan2(x * v - y * u, x * u + y * v)) * ALIGNMENT.degrees;
+    if (angle >= ALIGNMENT.significant) {
+      corners.push({ point, angle });
+    }
+  }
+  return { closed, corners };
+}
+
+/**
+ * 粗环按控制走向统计，硬折按实际中心线判定，已被圆角消解的弯道不重复报警。
+ * @throws 无。
+ */
+function checkAlignment(raw: RoadFeature, road: DerivedRoad, out: AuditFinding[]): void {
+  if (road.tier === 'local' || raw.curve === 'spline' || (raw.scenic && raw.curve !== 'fillet')) {
+    return;
+  }
+  const { closed, corners } = turns(raw.points);
+  if (closed && corners.length >= ALIGNMENT.minCorners && corners.length <= ALIGNMENT.maxCorners) {
+    out.push(
+      finding(
+        raw,
+        corners[0]!.point,
+        'warning',
+        'polygonal_loop',
+        '闭环转向点过少，建议按沿线地形补足控制点或使用周期样条。',
+        { corners: corners.length },
+      ),
+    );
+    return;
+  }
+  if (road.tier === 'collector') {
+    return;
+  }
+  const hard = turns(road.points).corners.find(
+    ({ angle }) =>
+      angle > ALIGNMENT.hardTurn && Math.abs(angle - ALIGNMENT.rightAngle) > ALIGNMENT.tolerance,
+  );
+  if (hard) {
+    out.push(
+      finding(
+        raw,
+        hard.point,
+        'warning',
+        'road_hard_corner',
+        '连续干道存在非正交硬折角，请核查转弯半径或改用穿点样条。',
+        { angle: hard.angle },
+      ),
+    );
+  }
+}
+
+/**
+ * 计算两个非零方向向量的转向角（度）。零向量返回 0。
+ * @throws 无。
+ */
+function turnDegrees(dx1: number, dy1: number, dx2: number, dy2: number): number {
+  const len1 = Math.hypot(dx1, dy1);
+  const len2 = Math.hypot(dx2, dy2);
+  if (len1 <= ALIGNMENT.repeat || len2 <= ALIGNMENT.repeat) {
+    return 0;
+  }
+  return Math.abs(Math.atan2(dx1 * dy2 - dy1 * dx2, dx1 * dx2 + dy1 * dy2)) * ALIGNMENT.degrees;
+}
+
+/**
+ * 检查轨道交通（铁路、货运专线、地铁、单轨）单线急弯与分段拼接硬折角。
+ * 仅对同制式且恰有两条线路首尾相接的度-2 接点报警，避免误报多向枢纽站。
+ * @throws 无。
+ */
+function checkTransitAlignment(lines: TransitFeature[], out: AuditFinding[]): void {
+  interface RailEnd {
+    line: TransitFeature;
+    point: Point2D;
+    /** 沿线路离开该端点的单位切向方向。 */
+    awayX: number;
+    awayY: number;
+  }
+
+  const railLines = lines.filter((line) => RAIL_MODES.has(line.mode));
+  const endpoints: RailEnd[] = [];
+
+  for (const line of railLines) {
+    const clean = line.stops.filter(
+      (p, i) =>
+        !i || Math.hypot(p.x - line.stops[i - 1]!.x, p.y - line.stops[i - 1]!.y) > ALIGNMENT.repeat,
+    );
+    if (clean.length < 2) {
+      continue;
+    }
+
+    const sharp = turns(clean).corners.find(({ angle }) => angle > ALIGNMENT.railTurn);
+    if (sharp) {
+      out.push(
+        finding(
+          line,
+          sharp.point,
+          'warning',
+          'rail_hard_corner',
+          '轨道线路存在过急转弯，请在弯道前后补足大半径过渡点。',
+          { angle: sharp.angle },
+        ),
+      );
+    }
+
+    const first = clean[0]!;
+    const second = clean[1]!;
+    const last = clean[clean.length - 1]!;
+    const beforeLast = clean[clean.length - 2]!;
+    if (Math.hypot(last.x - first.x, last.y - first.y) <= ALIGNMENT.repeat) {
+      continue;
+    }
+    endpoints.push(
+      {
+        line,
+        point: first,
+        awayX: second.x - first.x,
+        awayY: second.y - first.y,
+      },
+      {
+        line,
+        point: last,
+        awayX: beforeLast.x - last.x,
+        awayY: beforeLast.y - last.y,
+      },
+    );
+  }
+
+  const visited = new Set<number>();
+  for (let i = 0; i < endpoints.length; i++) {
+    if (visited.has(i)) {
+      continue;
+    }
+    const anchor = endpoints[i]!;
+    const cluster: RailEnd[] = [anchor];
+    visited.add(i);
+    for (let j = i + 1; j < endpoints.length; j++) {
+      if (visited.has(j)) {
+        continue;
+      }
+      const other = endpoints[j]!;
+      if (
+        other.line.mode === anchor.line.mode &&
+        Math.hypot(other.point.x - anchor.point.x, other.point.y - anchor.point.y) <=
+          ALIGNMENT.railEndpointTolerance
+      ) {
+        cluster.push(other);
+        visited.add(j);
+      }
+    }
+    if (cluster.length !== ALIGNMENT.railJoinDegree) {
+      continue;
+    }
+    const firstEnd = cluster[0]!;
+    const secondEnd = cluster[1]!;
+    if (firstEnd.line.id === secondEnd.line.id) {
+      continue;
+    }
+    // 线路 1 驶入接点的方向为 -away1，线路 2 驶离接点的方向为 away2。
+    const angle = turnDegrees(-firstEnd.awayX, -firstEnd.awayY, secondEnd.awayX, secondEnd.awayY);
+    if (angle > ALIGNMENT.railJoinTurn) {
+      out.push(
+        finding(
+          firstEnd.line,
+          firstEnd.point,
+          'warning',
+          'rail_hard_corner',
+          `轨道分段 ${firstEnd.line.name} 与 ${secondEnd.line.name} 在弯道处硬接形成尖角，请合并为连续线或把分段接点移至平直段。`,
+          { angle },
+        ),
+      );
+    }
+  }
+}
+
+type LandShare = AuditReport['metrics']['landUseSharePct'];
+const SHARE_DIGITS = 1;
+
+/**
+ * 以原用地面积为分母，混合用地归居住，资源生产归工业，山林与公园归生态。
+ * @throws 无。
+ */
+function landShare(zones: ZoneFeature[]): LandShare {
+  const result: LandShare = {
+    residential: 0,
+    commercial: 0,
+    office: 0,
+    industrial: 0,
+    green: 0,
+    other: 0,
+  };
+  let total = 0;
+  for (const { category, polygon } of zones) {
+    const area = polygonInfo(polygon).area;
+    total += area;
+    let key: keyof LandShare = 'other';
+    if (isGreen(category)) {
+      key = 'green';
+    } else if (category.startsWith('residential_') || category === 'mixed_use') {
+      key = 'residential';
+    } else if (category === 'commercial' || category === 'office') {
+      key = category;
+    } else if (category === 'industrial' || category in specializations) {
+      key = 'industrial';
+    }
+    result[key] += area;
+  }
+  if (total > 0) {
+    for (const key of Object.keys(result) as (keyof LandShare)[]) {
+      result[key] = Number(((result[key] * units.percent) / total).toFixed(SHARE_DIGITS));
+    }
+  }
+  return result;
+}
+
+/**
+ * 只量相邻路口之间的主线里程。另列含集散口的相邻段，以区分原骨架和新增接入。
+ * 跨区桥梁可能按分期拆成两段，按实测铁路上的物理交点去重。
+ * @throws 工程铁路几何无效时透传错误。
+ */
+function junctionMetrics(
+  project: Project,
+  roads: DerivedRoad[],
+): Pick<
+  AuditReport['metrics'],
+  'arterialMinJunctionGapM' | 'arterialAccessMinGapM' | 'localDirectToArterial' | 'railBridges'
+> {
+  const km = metresPerUnit(project.plan);
+  const ground = roads.filter((r) => (r.grade ?? 'ground') === 'ground');
+  const graph = streetGraph(ground);
+  const junctions = new Set(
+    graph.nodes.filter((n) => new Set(n.edges.map((e) => e.index)).size > 1),
+  );
+  let localDirectToArterial = 0;
+  let arterialMinJunctionGapM: number | null = null;
+  let arterialAccessMinGapM: number | null = null;
+  for (const n of junctions) {
+    const tiers = new Set(n.edges.map((e) => ground[e.index]!.tier));
+    if (tiers.has('arterial') && tiers.has('local')) {
+      localDirectToArterial++;
+    }
+  }
+  for (const e of graph.edges) {
+    if (ground[e.index]!.tier !== 'arterial' || !junctions.has(e.from) || !junctions.has(e.to)) {
+      continue;
+    }
+    const gap = (e.end - e.start) * km;
+    arterialMinJunctionGapM = Math.min(arterialMinJunctionGapM ?? Infinity, gap);
+    if ([e.from, e.to].some((n) => n.edges.some((a) => ground[a.index]!.tier === 'collector'))) {
+      arterialAccessMinGapM = Math.min(arterialAccessMinGapM ?? Infinity, gap);
+    }
+  }
+  const bridges = new Set<string>();
+  const tracks = railTracks(project.plan, project);
+  for (const road of roads.filter((r) => r.grade === 'elevated')) {
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1]!,
+        b = road.points[i]!;
+      for (const track of tracks) {
+        for (let j = 1; j < track.length; j++) {
+          const t = intersection(a, b, track[j - 1]!, track[j]!);
+          if (t !== null) {
+            bridges.add(pointKey(mix(a, b, t)));
+          }
+        }
+      }
+    }
+  }
+  return {
+    arterialMinJunctionGapM,
+    arterialAccessMinGapM,
+    localDirectToArterial,
+    railBridges: bridges.size,
+  };
 }
 
 /**
@@ -549,14 +1129,28 @@ export function auditPlan(project: Project, options: AuditOptions = {}): AuditRe
   const unknowns = surveyUnknowns(project, data);
   const findings: AuditFinding[] = [];
   const mode = auditModeSchema.parse(options.mode ?? 'default');
-  const { zones, roads, interchanges, junctions } = derivePlanGeometry(project.plan);
+  const geometry = derivePlanGeometry(project.plan);
+  const { zones, roads, interchanges, junctions } = geometry;
   const metrics: AuditReport['metrics'] = {
     zones: zones.length,
     roads: roads.length,
     interchanges: interchanges.length,
+    logicalDistricts: districtGroups(zones).length,
+    roadLengthByTierM: { highway: 0, arterial: 0, collector: 0, local: 0 },
+    transitLengthM:
+      project.plan.transit.reduce(
+        (sum, line) => sum + (deriveTransitPath(line.stops).at(-1)?.distance ?? 0),
+        0,
+      ) * metresPerUnit(project.plan),
+    landUseSharePct: landShare(project.plan.zones),
     roadLengthM: 0,
     overWaterM: null,
     crossings: null,
+    localGradeOver6M: null,
+    localGradeOver8M: null,
+    collectorGradeOver8M: null,
+    groundGradeOver8M: null,
+    ...junctionMetrics(project, roads),
     steepM: null,
     components: 0,
   };
@@ -566,6 +1160,10 @@ export function auditPlan(project: Project, options: AuditOptions = {}): AuditRe
   }
   if (data.relief) {
     metrics.steepM = 0;
+    metrics.localGradeOver6M = 0;
+    metrics.localGradeOver8M = 0;
+    metrics.collectorGradeOver8M = 0;
+    metrics.groundGradeOver8M = 0;
   }
 
   const districts = zones.map((zone) => ({
@@ -575,12 +1173,20 @@ export function auditPlan(project: Project, options: AuditOptions = {}): AuditRe
   for (const d of districts) {
     checkLand(d, data, active, findings);
   }
-  let meanWind = project.landscape?.survey?.wind;
+  let meanWind: WindSurvey | undefined;
+  if (project.plan.gameVersion === 'cs2') {
+    meanWind = project.landscape?.survey?.wind;
+  }
   if (mode === 'masterplan') {
     // 局部风场取代全图平均风，避免平均风和局部风相反时对同一片区重复告警。
     meanWind = undefined;
     const mask = buildableMask(data);
-    metrics.coverage = measureCoverage(mask, project.plan.zones, data.spanM);
+    metrics.coverage = measureCoverage(
+      mask,
+      project.plan.zones,
+      data.spanM,
+      project.developmentAreas,
+    );
     unknowns.push(...metrics.coverage.unknowns);
     checkCoverage(metrics.coverage, findings);
     metrics.frontage = checkFrontage(project, roads, districts, mask, findings);
@@ -602,13 +1208,33 @@ export function auditPlan(project: Project, options: AuditOptions = {}): AuditRe
       checkPlumes(districts, project.landscape?.survey?.wind, findings);
     }
     checkSystems(project, data, mask, findings);
-    checkAccess(project, districts, roads, findings);
+    checkWaterSources(project, districts, findings, unknowns);
   }
+  if (mode === 'masterplan' || hasPhasing(project.plan)) {
+    checkAccess(project, districts, roads, findings, mode === 'masterplan');
+  }
+  checkFlatSeams(project, data, geometry, findings);
   checkDistricts(districts, meanWind, findings);
-  for (const road of roads) {
+  for (const [index, road] of roads.entries()) {
+    checkAlignment(project.plan.roads[index]!, road, findings);
     checkRoute(road, data, active, metrics, findings);
   }
-  metrics.components = checkTopology(project, findings);
+  for (const conflict of roadConflicts(roads, metresPerUnit(project.plan))) {
+    const { first, second, position, centerM, clearanceM } = conflict;
+    const other = roads[first]!;
+    findings.push(
+      finding(
+        roads[second]!,
+        position,
+        'error',
+        'road_clearance',
+        `与「${other.name}」同层路幅重叠，实体净距 ${clearanceM.toFixed(limits.precision)} 米。`,
+        { otherId: other.id, centerM, clearanceM },
+      ),
+    );
+  }
+  checkTransitAlignment(project.plan.transit, findings);
+  metrics.components = checkTopology(project, roads, junctions, findings);
   checkJunctions(junctions, findings);
   checkAssets(project.plan, zones, findings);
   checkWaterways(project, roads, districts, findings);
@@ -628,38 +1254,22 @@ export function auditPlan(project: Project, options: AuditOptions = {}): AuditRe
 }
 
 /**
- * 检查可建覆盖和建设用地两道门槛，最大的连续空白作为复核定位点。
- * @throws 无，缺测值单独进入 unknowns，不当作零或达标。
+ * 只提示显式开发组团内有定位信息的连续遗漏，山水腹地不参与评价。
+ * @throws 无，缺测情况由覆盖统计报告。
  */
 function checkCoverage(metrics: CoverageMetrics, out: AuditFinding[]): void {
-  const { buildableCoveragePct, developedCoveragePct, uncoveredBuildable } = metrics;
-  if (buildableCoveragePct === null || developedCoveragePct === null) {
-    return;
-  }
-  const largest = uncoveredBuildable[0];
-  if (buildableCoveragePct < master.goalCoverage) {
-    let severity: AuditFinding['severity'] = 'warning';
-    if (buildableCoveragePct < master.minCoverage) {
-      severity = 'error';
-    }
+  const scope = metrics.developmentMetrics;
+  const gap = scope?.uncoveredBuildable[0];
+  if (scope && gap) {
     out.push({
-      severity,
-      category: 'low_coverage',
-      position: largest?.center,
-      message: `可建陆地覆盖率 ${buildableCoveragePct.toFixed(limits.precision)}%，建议达到 ${master.goalCoverage}%`,
+      severity: 'advisory',
+      category: 'development_gap',
+      position: gap.center,
+      message: '开发范围内有未分配的连续可建地，请核对街坊用途、保留空间或开发边界。',
       measured: {
-        buildableCoveragePct,
-        largestGapKm2: largest?.areaKm2 ?? null,
+        unassignedAreaKm2: scope.unassignedAreaKm2,
+        gapAreaKm2: gap.areaKm2,
       },
-    });
-  }
-  if (developedCoveragePct < master.minDeveloped) {
-    out.push({
-      severity: 'error',
-      category: 'low_developed_coverage',
-      position: largest?.center,
-      message: `建设用地仅占可建陆地 ${developedCoveragePct.toFixed(limits.precision)}%，低于 ${master.minDeveloped}%`,
-      measured: { developedCoveragePct },
     });
   }
 }
@@ -875,7 +1485,69 @@ function hasShore(data: SurveyData, mask: Uint8Array | null): boolean {
 }
 
 /**
- * 逐项核对住宅梯度、商业办公、市政、大型设施与多线轨交。仅轮渡不计入轨交。
+ * 核对取水锚点和供水用地与污染源的直接冲突。水面高程不能替代河流流向，
+ * 供水类型及地下水污染范围无法从通用水务锚点推断。
+ * @throws 无，缺少实测数据时报告待核实项。
+ */
+function checkWaterSources(
+  project: Project,
+  districts: District[],
+  out: AuditFinding[],
+  unknowns: string[],
+): void {
+  const intakes = (project.plan.landmarks ?? []).filter((item) => item.kind === 'water');
+  const supplies = districts.filter((d) => d.zone.category === 'water_supply');
+  if (!supplies.length && !intakes.length) {
+    return;
+  }
+  const classic = project.plan.gameVersion === 'cs1';
+  let subject = '地下水泵';
+  if (classic) {
+    subject = '水塔';
+  }
+  for (const source of districts) {
+    if (!master.pollution.has(source.zone.category) && source.zone.category !== 'sewage') {
+      continue;
+    }
+    const report = (feature: Feature, position: Point2D): void => {
+      out.push(
+        finding(
+          feature,
+          position,
+          'error',
+          'water_pollution',
+          `供水位置与「${source.zone.name}」污染用地重叠，请将${subject}或取水口移出污染范围。`,
+          { sourceId: source.zone.id },
+        ),
+      );
+    };
+    for (const intake of intakes) {
+      if (pointInPolygon(intake.position, source.polygon)) {
+        report(intake, intake.position);
+      }
+    }
+    for (const supply of supplies) {
+      if (overlap(source, supply) > 0) {
+        report(supply.zone, supply.center);
+      }
+    }
+  }
+  // 仅预留供水用地的旧工程未指定取水点和供水方式，不推断具体设备。
+  if (!intakes.length) {
+    return;
+  }
+  if (districts.some((d) => d.zone.category === 'sewage')) {
+    unknowns.push('缺少实测水流方向，请核实上游取水、下游排污及静水回流风险。');
+  }
+  if (classic) {
+    unknowns.push('缺少地面污染实测范围，请核实水塔与污染源的隔离距离。');
+  } else {
+    unknowns.push('缺少地下水污染栅格，请核实地下水泵选址和污染范围。');
+  }
+}
+
+/**
+ * 按代际核对住宅、就业和基本市政，港口选址以实际岸线或航道为依据。
  * @throws 无。
  */
 function checkSystems(
@@ -914,20 +1586,11 @@ function checkSystems(
       missing('missing_utility', '缺少关键市政设施 ' + key, 'error');
     }
   }
-  for (const key of master.facilities) {
-    if (!categories.has(key)) {
-      missing('missing_facility', '缺少大型设施 ' + key);
-    }
-  }
   const shipping =
     project.geojson?.lines.some((line) => line.transport === 'navigation') ||
     project.geojson?.connections?.some((c) => c.kind === 'ship');
   if (!categories.has('port') && (shipping || hasShore(data, mask))) {
     missing('missing_port', '检测到航道或连续可建岸线，建议核验港口选址');
-  }
-  const transit = project.plan.transit.filter((route) => route.mode !== 'ferry').length;
-  if (transit < master.minTransit) {
-    missing('insufficient_transit', `轨交仅 ${transit} 条，建议至少 ${master.minTransit} 条`);
   }
 }
 
@@ -976,18 +1639,36 @@ function checkAccess(
   districts: District[],
   roads: RoadFeature[],
   out: AuditFinding[],
+  checkFinal: boolean,
 ): void {
-  const paths = [...roads, ...(project.geojson?.lines ?? []).filter(isRoad)].map(
-    (line) => line.points,
-  );
+  const local = roads.filter((r) => r.tier !== 'highway' && (r.grade ?? 'ground') === 'ground');
+  const existing = (project.geojson?.lines ?? []).filter((line) => isRoad(line) && !line.structure);
   for (const d of districts) {
     if (isGreen(d.zone.category)) {
       continue;
     }
-    const access = paths.some((path) => path.some((p, i) => i > 0 && reaches(d, path[i - 1]!, p)));
-    if (!access) {
+    const nearby = ({ points }: { points: Point2D[] }): boolean =>
+      points.some((p, i) => i > 0 && reaches(d, points[i - 1]!, p));
+    if (existing.some(nearby)) {
+      continue;
+    }
+    const matches = local.filter(nearby);
+    if (checkFinal && !matches.length) {
       out.push(
         finding(d.zone, d.center, 'error', 'unreachable_zone', '片区内部及边界均未发现可接入公路'),
+      );
+    }
+    const phase = d.zone.phase;
+    if (phase !== undefined && !matches.some((r) => visibleAtPhase(r.phase, phase))) {
+      out.push(
+        finding(
+          d.zone,
+          d.center,
+          'warning',
+          'phase_unreachable_zone',
+          '第' + phase + '期建设片区尚无可接入的地面道路。',
+          { phase },
+        ),
       );
     }
   }
@@ -1260,7 +1941,10 @@ function checkFrontage(
   const front = new Uint8Array(side ** 2);
   const seen = new Uint8Array(side ** 2);
   for (const road of roads) {
-    if (road.tier === 'highway' || (road.grade && road.grade !== 'ground')) {
+    if (
+      (road.tier !== 'local' && road.tier !== 'collector') ||
+      (road.grade && road.grade !== 'ground')
+    ) {
       continue;
     }
     const radius =
@@ -1311,7 +1995,7 @@ function checkFrontage(
           d.center,
           'warning',
           'sparse_streets',
-          `沿街可建率仅 ${pct.toFixed(1)}%，建议补齐街坊支路。`,
+          `沿街可建率仅 ${pct.toFixed(1)}%，请检查街坊进深、边缘收口或收缩过宽的开发边界。`,
           { urbanZonablePct: pct },
         ),
       );
@@ -1331,4 +2015,107 @@ function checkFrontage(
       (urban[Math.floor(urban.length / 2)]! + urban[Math.floor((urban.length - 1) / 2)]!) / 2;
   }
   return metrics;
+}
+
+/**
+ * 两侧均已布街才提示连通机会。使用原始地块共边和派生道路中心线，
+ * 不把圆角、无测绘数据或由铁路隔断的边界误判为格网缺口。
+ * @throws 测绘高程无效时透传采样错误。
+ */
+function checkFlatSeams(
+  project: Project,
+  data: SurveyData,
+  geometry: ReturnType<typeof derivePlanGeometry>,
+  out: AuditFinding[],
+): void {
+  const { relief } = data;
+  if (!relief) {
+    return;
+  }
+  const km = metresPerUnit(project.plan);
+  const height = ({ x, y }: Point2D): number =>
+    toMetres(relief, atUV(relief, x / units.side, y / units.side));
+  const obstacles = streetBarriers(project.plan, geometry, project);
+  const streets = geometry.roads.filter(
+    (r) => r.tier === 'local' && (!r.grade || r.grade === 'ground'),
+  );
+  const areas = project.plan.zones
+    .filter((z) => FRONTAGE.urban.has(z.category) && (!z.style || z.style === 'grid'))
+    .filter((z) => streets.some((r) => r.points.some((p) => pointInPolygon(p, z.polygon))));
+  const passable = (p: Point2D): boolean =>
+    !isWet(relief, p.x / units.side, p.y / units.side, height(p)) &&
+    slopeAt(p, km, height) <= HILL.flat &&
+    !obstacles.some((o) => intrudes(p, p, o));
+  // 桥上接缝同样表示两侧已经贯通。只碰到共边而没有另一侧续接的端点不计入。
+  const local = geometry.roads.filter(
+    (r) => r.tier === 'local' || r.id.startsWith('collector-auto-'),
+  );
+  const crossing = (a: Point2D, b: Point2D): boolean => {
+    const sides = new Map<string, number>();
+    for (const { points } of local) {
+      for (let i = 1; i < points.length; i++) {
+        const c = points[i - 1]!,
+          d = points[i]!;
+        // 共边拆分后的桥头会因浮点插值落在参数区间外一两个舍入单位。
+        // 两个方向仍须共点且分处共边两侧，单侧触点不算贯通。
+        let t = intersection(c, d, a, b);
+        if (t === null && distance(c, projectPoint(c, a, b)) <= HILL.epsilon) {
+          t = 0;
+        }
+        if (t === null && distance(d, projectPoint(d, a, b)) <= HILL.epsilon) {
+          t = 1;
+        }
+        if (t === null) {
+          continue;
+        }
+        if (t > HILL.epsilon && t < 1 - HILL.epsilon) {
+          return true;
+        }
+        let point = c;
+        let peer = d;
+        if (t > HILL.half) {
+          point = d;
+          peer = c;
+        }
+        const key = pointKey(point);
+        const sign = Math.sign((b.x - a.x) * (peer.y - point.y) - (b.y - a.y) * (peer.x - point.x));
+        if (sign && sides.get(key) === -sign) {
+          return true;
+        }
+        sides.set(key, sign);
+      }
+    }
+    return false;
+  };
+  for (const [i, zone] of areas.entries()) {
+    for (const other of areas.slice(i + 1)) {
+      const edges = sharedEdges(zone, other);
+      if (!edges.length || edges.some(([a, b]) => crossing(a, b))) {
+        continue;
+      }
+      let length = 0;
+      for (const [a, b] of edges) {
+        const span = Math.hypot(b.x - a.x, b.y - a.y) * km;
+        const steps = Math.ceil(span / HILL.cellM);
+        for (let j = 0; j < steps; j++) {
+          const t = (j + HILL.half) / steps;
+          if (passable({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })) {
+            length += span / steps;
+          }
+        }
+      }
+      if (length >= FRONTAGE.sharedLengthM) {
+        out.push(
+          finding(
+            zone,
+            edges[0]![0],
+            'advisory',
+            'flat_boundary_gap',
+            zone.name + ' 与 ' + other.name + ' 之间有连续平地，两侧街坊尚无直接接点。',
+            { neighbor: other.id, passableM: Math.round(length) },
+          ),
+        );
+      }
+    }
+  }
 }

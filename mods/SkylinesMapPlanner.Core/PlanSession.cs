@@ -74,6 +74,29 @@ namespace SkylinesMapPlanner.Core
         public string[] Titles { get; private set; }
 
         public readonly LayerVisibility Layers = new LayerVisibility();
+        public int VisiblePhase { get; private set; }
+        public bool HasPhasing { get; private set; }
+
+        /// <summary>阶段仅影响场景缓存。终局与全部等价，不触发重复重建。</summary>
+        /// <exception cref="ArgumentOutOfRangeException">阶段不在零至四之间。</exception>
+        public void SetVisiblePhase(int phase)
+        {
+            if (phase < MapPlan.AllPhases || phase > MapPlan.LastPhase)
+            {
+                throw new ArgumentOutOfRangeException("phase");
+            }
+            if (!HasPhasing || phase == MapPlan.LastPhase)
+            {
+                phase = MapPlan.AllPhases;
+            }
+            if (VisiblePhase == phase)
+            {
+                return;
+            }
+            VisiblePhase = phase;
+            Rebuild();
+        }
+
         public OverlayScene Scene { get; private set; }
         public string[] Files { get; private set; }
         public string Selected { get; private set; }
@@ -120,6 +143,8 @@ namespace SkylinesMapPlanner.Core
             FilterEntries();
             Selected = "";
             plan = null;
+            HasPhasing = false;
+            VisiblePhase = MapPlan.AllPhases;
             Rebuild();
             Report("当前工作目录：" + directory, "Workspace: " + directory);
         }
@@ -283,7 +308,7 @@ namespace SkylinesMapPlanner.Core
             }
             if (plan != null)
             {
-                Scene = OverlayGeometry.Build(plan, Layers);
+                Scene = OverlayGeometry.Build(plan, Layers, VisiblePhase);
                 return;
             }
             Scene = null;
@@ -511,7 +536,16 @@ namespace SkylinesMapPlanner.Core
                 return;
             }
             Layers.Visible = true;
+            if (Selected != name)
+            {
+                VisiblePhase = MapPlan.AllPhases;
+            }
             plan = doc.Plan;
+            HasPhasing = plan.HasPhasing;
+            if (!HasPhasing)
+            {
+                VisiblePhase = MapPlan.AllPhases;
+            }
             Selected = name;
             Rebuild();
             float km = new CoordinateFrame(plan).SpanM / CoordinateFrame.MetresPerKm;
@@ -531,6 +565,8 @@ namespace SkylinesMapPlanner.Core
             }
             OnlinePlans = new OnlinePlanSummary[0];
             plan = null;
+            HasPhasing = false;
+            VisiblePhase = MapPlan.AllPhases;
             Scene = null;
             entries = VisibleEntries = new PlanEntry[0];
             Files = new string[0];

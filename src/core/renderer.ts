@@ -1,6 +1,12 @@
+import { geometryAtPhase, visibleAtPhase } from './planning/phases';
 import { completeLayers, FACILITY_KIND, MAJOR_HUBS, levelAlpha } from './preset-index';
 import { JUNCTION, roadSections, type Junction, type Ramp } from './interchanges';
-import { derivePlanGeometry, deriveTransitPath, type PlanGeometry } from './plan-geometry';
+import {
+  districtGroups,
+  districtName,
+  deriveTransitPath,
+  type PlanGeometry,
+} from './plan-geometry';
 import { roadWidth } from './route-labels';
 import { drawLabels, drawBlocks } from './cartography';
 import {
@@ -449,85 +455,125 @@ const CANVAS_THEME = Object.freeze({
   maxZoneFillAlpha: 0.82,
   zoneBorderWidth: 1.8,
   selectedZoneBorderWidth: 3.2,
-  seamQuantizeScale: 100,
+  seamTolerance: 0.0001,
 });
 
 function px(val: number, scale: number): number {
   return val * scale;
 }
 
-/**
- * 为同一片区（相同用地类别与名称）的切桥共享边建立反向查表，避免在合并片区内部画出横切缝线。
- * @throws 无。
- */
-export function buildSameDistrictEdgeSet(zones: ZoneFeature[]): Set<string> {
-  const directedEdges = new Set<string>();
-  const sharedInternalEdges = new Set<string>();
-  const quantize = (value: number): number => Math.round(value * CANVAS_THEME.seamQuantizeScale);
+type Border = { a: Point2D; b: Point2D };
+type DistrictEdges = Map<ZoneFeature, Border[]>;
 
-  for (const zone of zones) {
-    const count = zone.polygon.length;
-    if (count < 3) {
+/**
+ * 在边的局部米程轴上减去所有同组共线区间。T 接点、反向绕序与部分重叠共用同一规则。
+ * @throws 无，零长边不参与投影。
+ */
+function exterior(edge: Border, others: Border[], output: Border[]): void {
+  const { a, b } = edge;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const span = Math.hypot(dx, dy);
+  const tolerance = CANVAS_THEME.seamTolerance;
+  if (span <= tolerance) {
+    return;
+  }
+  const along = (p: Point2D): number => ((p.x - a.x) * dx + (p.y - a.y) * dy) / span;
+  const across = (p: Point2D): number => Math.abs((p.x - a.x) * dy - (p.y - a.y) * dx);
+  const at = (s: number): Point2D => ({ x: a.x + (dx * s) / span, y: a.y + (dy * s) / span });
+  const cuts: { start: number; end: number }[] = [];
+  for (const other of others) {
+    if (across(other.a) > tolerance * span || across(other.b) > tolerance * span) {
       continue;
     }
-    const groupKey = `${zone.category}\0${zone.name}`;
-    for (let i = 0; i < count; i++) {
-      const a = zone.polygon[i]!;
-      const b = zone.polygon[(i + 1) % count]!;
-      const ax = quantize(a.x);
-      const ay = quantize(a.y);
-      const bx = quantize(b.x);
-      const by = quantize(b.y);
-      const forwardKey = `${groupKey}|${ax},${ay}>${bx},${by}`;
-      const reverseKey = `${groupKey}|${bx},${by}>${ax},${ay}`;
-      if (directedEdges.has(reverseKey)) {
-        sharedInternalEdges.add(forwardKey);
-        sharedInternalEdges.add(reverseKey);
-      }
-      directedEdges.add(forwardKey);
+    const u = along(other.a);
+    const v = along(other.b);
+    const start = Math.max(0, Math.min(u, v));
+    const end = Math.min(span, Math.max(u, v));
+    if (end - start > tolerance) {
+      cuts.push({ start, end });
     }
   }
-
-  return sharedInternalEdges;
+  let cursor = 0;
+  for (const cut of cuts.sort((u, v) => u.start - v.start)) {
+    if (cut.start > cursor + tolerance) {
+      output.push({ a: at(cursor), b: at(cut.start) });
+    }
+    cursor = Math.max(cursor, cut.end);
+  }
+  if (span > cursor + tolerance) {
+    output.push({ a: at(cursor), b });
+  }
 }
 
 /**
- * 绘制分区边界；同一片区切桥产生的内部共享边自动隐藏，仅保留外部真实疆界。
- * @throws 画布绘制失败时抛出错误。
+ * 导出跨画布共用的外边线段；单面直接复用边，不为无关分区做两两求交。
+ * @throws 无。
+ */
+export function buildSameDistrictEdgeSet(zones: ZoneFeature[]): DistrictEdges {
+  const result: DistrictEdges = new Map();
+  for (const group of districtGroups(zones)) {
+    const polygons = group.map(({ polygon }) =>
+      polygon.map((a, i) => ({
+        a,
+        b: polygon[(i + 1) % polygon.length]!,
+      })),
+    );
+    for (const [i, zone] of group.entries()) {
+      const edges = polygons[i]!;
+      if (group.length === 1) {
+        result.set(zone, edges);
+        continue;
+      }
+      const others = polygons.filter((_, j) => j !== i).flat();
+      const outline: Border[] = [];
+      for (const edge of edges) {
+        exterior(edge, others, outline);
+      }
+      result.set(zone, outline);
+    }
+  }
+  return result;
+}
+
+/**
+ * 在一次填色里提交所有子面，避免半透明面分别抗锯齿时在 T 接点留下一像素亮缝。
+ * @throws 画布路径构造失败时透传异常。
+ */
+export function traceDistrict(
+  ctx: CanvasRenderingContext2D,
+  parts: ZoneFeature[],
+  scale: number,
+): void {
+  ctx.beginPath();
+  for (const { polygon } of parts) {
+    for (const [i, p] of polygon.entries()) {
+      if (!i) {
+        ctx.moveTo(px(p.x, scale), px(p.y, scale));
+      } else {
+        ctx.lineTo(px(p.x, scale), px(p.y, scale));
+      }
+    }
+    ctx.closePath();
+  }
+}
+
+/**
+ * 选中态只改变描边颜色，不能把切面重新画回片区内部。
+ * @throws 画布绘制失败时透传异常。
  */
 export function strokeZoneBoundary(
   ctx: CanvasRenderingContext2D,
   zone: ZoneFeature,
   scale: number,
-  isSelected: boolean,
-  sharedInternalEdges: Set<string>,
+  shared: DistrictEdges,
 ): void {
-  const count = zone.polygon.length;
-  if (isSelected) {
-    ctx.stroke();
-    return;
-  }
-
-  const quantize = (value: number): number => Math.round(value * CANVAS_THEME.seamQuantizeScale);
-  const groupKey = `${zone.category}\0${zone.name}`;
   ctx.beginPath();
-  let hasSegments = false;
-
-  for (let i = 0; i < count; i++) {
-    const a = zone.polygon[i]!;
-    const b = zone.polygon[(i + 1) % count]!;
-    const edgeKey = `${groupKey}|${quantize(a.x)},${quantize(a.y)}>${quantize(b.x)},${quantize(b.y)}`;
-    if (sharedInternalEdges.has(edgeKey)) {
-      continue;
-    }
+  for (const { a, b } of shared.get(zone) ?? []) {
     ctx.moveTo(px(a.x, scale), px(a.y, scale));
     ctx.lineTo(px(b.x, scale), px(b.y, scale));
-    hasSegments = true;
   }
-
-  if (hasSegments) {
-    ctx.stroke();
-  }
+  ctx.stroke();
 }
 
 function drawZones(
@@ -542,22 +588,11 @@ function drawZones(
   ctx.save();
   const sharedInternalEdges = buildSameDistrictEdgeSet(zones);
 
-  for (const zone of zones) {
-    if (zone.polygon.length < 3) {
-      continue;
-    }
+  for (const parts of districtGroups(zones)) {
+    const zone = parts[0]!;
     const style = ZONE_STYLE[zone.category];
-    const isSelected = selectedId === zone.id;
-
-    ctx.beginPath();
-    zone.polygon.forEach((pt, idx) => {
-      if (idx === 0) {
-        ctx.moveTo(px(pt.x, scale), px(pt.y, scale));
-      } else {
-        ctx.lineTo(px(pt.x, scale), px(pt.y, scale));
-      }
-    });
-    ctx.closePath();
+    const isSelected = parts.some((part) => selectedId === part.id);
+    traceDistrict(ctx, parts, scale);
 
     let fillScale: number = CANVAS_THEME.nightZoneFillScale;
     if (daylight) {
@@ -574,11 +609,16 @@ function drawZones(
     ctx.fillStyle = style.fill;
     ctx.fill();
 
-    ctx.save();
-    ctx.clip();
-    ctx.scale(scale, scale);
-    drawBlocks(ctx, zone, style.stroke, opacity, daylight, detail);
-    ctx.restore();
+    for (const part of parts) {
+      ctx.save();
+      if (parts.length > 1) {
+        traceDistrict(ctx, [part], scale);
+      }
+      ctx.clip();
+      ctx.scale(scale, scale);
+      drawBlocks(ctx, part, style.stroke, opacity, daylight, detail);
+      ctx.restore();
+    }
 
     let strokeWidth: number = CANVAS_THEME.zoneBorderWidth;
     let strokeStyle = style.stroke;
@@ -596,7 +636,9 @@ function drawZones(
     if (!daylight) {
       ctx.setLineDash([8 * scale, 5 * scale]);
     }
-    strokeZoneBoundary(ctx, zone, scale, isSelected, sharedInternalEdges);
+    for (const part of parts) {
+      strokeZoneBoundary(ctx, part, scale, sharedInternalEdges);
+    }
     ctx.setLineDash([]);
   }
   ctx.restore();
@@ -1299,7 +1341,7 @@ export function renderBlueprint(
   if (transparentBackground) {
     options = { ...options, selectedItem: null };
   }
-  const geometry = derivePlanGeometry(plan);
+  const geometry = geometryAtPhase(plan, options.maxPhase);
   const daylight = options.editor?.daylight !== false && !transparentBackground;
   const scale = size / FOCUS.size;
 
@@ -1378,13 +1420,17 @@ export function renderBlueprint(
     if (options.selectedItem?.kind === 'note') {
       selId = options.selectedItem.id;
     }
-    drawNotes(ctx, plan.notes, scale, layers.notes.opacity * context, selId);
+    drawNotes(ctx, geometry.notes, scale, layers.notes.opacity * context, selId);
   }
 
   // 避免不可见隧道残留路名，透视时把标注空间留给站井。
   if (!xray) {
     const visible = {
       ...geometry,
+      zones: districtGroups(geometry.zones).map(([largest]) => ({
+        ...largest!,
+        name: districtName(largest!),
+      })),
       roads: geometry.roads.filter(
         (r) =>
           r.grade !== 'tunnel' &&
@@ -1406,9 +1452,24 @@ export function renderBlueprint(
   } else {
     drawServices(ctx, geometry, options, scale);
   }
-  drawLandmarks(ctx, plan, options, scale);
+  drawLandmarks(ctx, geometry, options, scale);
   if (!transparentBackground && options.showControlHandles) {
-    drawControlHandles(ctx, plan, options.selectedItem, options.draftPoints, scale);
+    const show = (item: { phase?: RenderOptions['maxPhase'] }): boolean =>
+      visibleAtPhase(item.phase, options.maxPhase);
+    drawControlHandles(
+      ctx,
+      {
+        ...plan,
+        roads: plan.roads.filter(show),
+        zones: plan.zones.filter(show),
+        notes: geometry.notes,
+        interchanges: geometry.interchanges,
+        transit: geometry.transit,
+      },
+      options.selectedItem,
+      options.draftPoints,
+      scale,
+    );
   }
 
   if (!transparentBackground && (options.includeLegend || options.includeAuthorBadge)) {
