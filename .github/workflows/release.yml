@@ -1,4 +1,4 @@
-name: Release Standalone CLI Binaries
+name: Release CLI, GitHub Release & npm
 
 on:
   push:
@@ -7,22 +7,52 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.0)'
+        description: 'Release tag (e.g. v1.0.7)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.0.7'
 
 permissions:
   contents: write
+  id-token: write
 
 jobs:
+  verify:
+    name: Verify TS & C# Core
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint, typecheck & test TS
+        run: pnpm lint && pnpm build && pnpm test
+
+      - name: Test C# shared core
+        run: dotnet test mods/SkylinesMapPlanner.Core.Tests/SkylinesMapPlanner.Core.Tests.csproj -c Release --nologo
+
   build:
     name: Build ${{ matrix.asset }}
+    needs: verify
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-15
             asset: smp-macos-arm64
             ext: tar.gz
             bin: smp
@@ -69,7 +99,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist/release
-          tar -czf "dist/release/${{ matrix.asset }}.tar.gz" -C dist/binary "${{ matrix.bin }}" skia.node
+          COPYFILE_DISABLE=1 tar -czf "dist/release/${{ matrix.asset }}.tar.gz" -C dist/binary "${{ matrix.bin }}" skia.node
 
       - name: Package zip
         if: matrix.ext == 'zip'
@@ -84,6 +114,7 @@ jobs:
           path: dist/release/*
 
   release:
+    name: Upload CLI Binaries to GitHub Release
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -100,5 +131,70 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --title "Skylines Map Kit $TAG" --notes "Standalone zero-Node CLI binaries for macOS arm64, Windows x64, and Linux x64."
+            gh release create "$TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --title "Skylines Map Planner $TAG" --notes "Standalone zero-Node CLI binaries for macOS arm64, Windows x64, and Linux x64."
           fi
+
+  publish-npm:
+    name: Publish to npmjs (OIDC Trusted Publishing)
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Publish package if version not yet on npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          PKG_NAME="$(node -p "require('./package.json').name")"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          if npm view "${PKG_NAME}@${PKG_VERSION}" version --registry=https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "${PKG_NAME}@${PKG_VERSION} already published on npm, skipping."
+            exit 0
+          fi
+          # 优先走 npm OIDC Trusted Publishing（需在 npmjs 包设置中绑定本仓库与 release.yml）；
+          # 若配置了 NPM_TOKEN Secret 也可兼容。
+          if [ -z "${NODE_AUTH_TOKEN}" ]; then
+            unset NODE_AUTH_TOKEN
+          fi
+          pnpm publish --no-git-checks --access public --provenance --registry=https://registry.npmjs.org
+
+  notify-web:
+    name: Trigger Website Skill Sync & Deploy
+    needs:
+      - release
+      - publish-npm
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch kit-released event to skylines-map-planner-web
+        env:
+          WEB_DISPATCH_TOKEN: ${{ secrets.WEB_DISPATCH_TOKEN }}
+        run: |
+          TAG="${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}"
+          if [ -z "${WEB_DISPATCH_TOKEN}" ]; then
+            echo "未配置 WEB_DISPATCH_TOKEN Secret，已跳过自动触发官网部署。"
+            exit 0
+          fi
+          curl -fsSL \
+            -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${WEB_DISPATCH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/legeling/skylines-map-planner-web/dispatches" \
+            -d "{\"event_type\":\"kit-released\",\"client_payload\":{\"tag\":\"${TAG}\"}}"
+          echo "已向 skylines-map-planner-web 发送 kit-released (${TAG}) 部署触发事件。"
