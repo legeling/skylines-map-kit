@@ -1,4 +1,4 @@
-import { zoneFrame } from './plan-geometry';
+import { transitStopMarkers, zoneFrame } from './plan-geometry';
 import { roadOffsets, routeLabels } from './route-labels';
 import type { MapPlan, RenderOptions, Point2D, ZoneCategory, ZoneFeature } from '../types/planner';
 
@@ -39,8 +39,13 @@ export function drawLabels(
   }
   if (layers.highways.visible) plan.interchanges.forEach((n) => reserve(n.position, 14));
   if (layers.notes.visible) plan.notes.forEach((n) => reserve(n.position, 13));
-  if (layers.transit.visible)
-    plan.transit.forEach((line) => line.stops.forEach((p) => reserve(p, 8)));
+  if (layers.transit.visible) {
+    for (const line of plan.transit) {
+      for (const p of transitStopMarkers(line, plan.landmarks)) {
+        reserve(p, 8);
+      }
+    }
+  }
   function place(
     anchor: Point2D,
     text: string,

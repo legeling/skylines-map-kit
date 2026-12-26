@@ -1,5 +1,6 @@
 import { renderArchitecturalPlan } from './architectural-plan';
 import type { Project } from './schema';
+import type { Relief } from './terrain/grid';
 import type { Region } from './planning/analyze';
 import { geometryAtPhase } from './planning/phases';
 import { intersection } from './planning/probe';
@@ -21,6 +22,7 @@ import {
   districtKey,
   districtName,
   deriveTransitPath,
+  transitStopMarkers,
   zoneFrame,
   type PlanGeometry,
 } from './plan-geometry';
@@ -57,6 +59,7 @@ interface Options {
   sheet?: PosterSheet;
   roadsOnly?: boolean;
   project?: Project;
+  relief?: Relief | null;
   region?: Region;
   terrainImage?: CanvasImageSource | null;
   terrainKind?: SampleKind;
@@ -1104,9 +1107,9 @@ function districts(ctx: Context, geometry: PlanGeometry, sheet: Sheet): Box[] {
 type RoadMark = RoadTier | 'scenic' | 'ramp' | 'pedestrian';
 type Route = RoadMark | TransitMode;
 const SHEET_LINES = Object.freeze({
-  masterplan: new Set<TransitMode>(['train', 'freight_rail', 'ferry']),
+  masterplan: new Set<TransitMode>(['metro', 'tram', 'train', 'freight_rail', 'ferry']),
   industry: new Set<TransitMode>(['train', 'freight_rail']),
-  civic: new Set<TransitMode>(),
+  civic: new Set<TransitMode>(['metro', 'tram', 'bus']),
 });
 
 const LINE = Object.freeze<Record<TransitMode, { color: string; width: number }>>({
@@ -1380,14 +1383,22 @@ function network(ctx: Context, g: PlanGeometry, sheet: Sheet, scale: number): vo
     if (mode === 'freight_rail' && (sheet === 'industry' || sheet === 'traffic')) {
       width *= ROAD.freightBoost;
     }
-    ctx.globalAlpha = routeOpacity(mode, sheet);
+    // 公服图只用线路和站点提示可达性，避免遮住学校、医院等设施。
+    if (sheet === 'civic') {
+      ctx.globalAlpha = ROAD.subdued;
+    } else {
+      ctx.globalAlpha = routeOpacity(mode, sheet);
+    }
     trace(ctx, deriveTransitPath(stops));
     transitStroke(ctx, mode, transitGrade(line), style.color, width, scale);
   }
   // 站点统一压在线网之上，避免换乘站被后绘线路切开。
   ctx.globalAlpha = ROAD.stationOpacity;
-  for (const { stops } of lines) {
-    for (const p of stops) {
+  if (sheet === 'civic') {
+    ctx.globalAlpha = ROAD.subdued;
+  }
+  for (const line of lines) {
+    for (const p of transitStopMarkers(line, g.landmarks)) {
       circle(ctx, p.x, p.y, ROAD.station, ROAD.casing);
       circle(ctx, p.x, p.y, ROAD.core, PAGE.white);
     }
@@ -2370,9 +2381,6 @@ function legend(ctx: Context, sheet: Sheet, scale: number): void {
       continue;
     }
     const kind = FOOT.routes[i]!;
-    if (kind === 'train' && sheet === 'civic') {
-      continue;
-    }
     line(ctx, u, y, u + symbol, y);
     if (kind === 'collector') {
       streetLegend(ctx, u, y, symbol);
@@ -2395,7 +2403,9 @@ function legend(ctx: Context, sheet: Sheet, scale: number): void {
 
     let label = FOOT.labels[i]!;
     if (kind === 'train' && sheet === 'masterplan') {
-      label = '客运铁路、货运铁路与轮渡';
+      label = '地铁、电车、客货铁路与轮渡';
+    } else if (kind === 'train' && sheet === 'civic') {
+      label = '地铁、有轨电车与公交';
     }
     ctx.fillText(label, u + symbol + gap, y);
   }
@@ -2508,7 +2518,7 @@ function reserveCrossings(geometry: PlanGeometry, taken: Box[]): void {
 }
 
 /**
- * 渲染不裁切的总规或专项海报。底图按物理像素绘制，其余图元统一使用千分图幅坐标。
+ * 渲染总规或专项海报。建筑总规直接接收已解码地形、分期和裁图范围。
  * @throws 传入无效专项、不可读取的画布或损坏的底图时抛出错误。
  */
 export function renderShowcasePoster(ctx: Context, plan: MapPlan, options: Options): void {

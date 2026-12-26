@@ -5,6 +5,7 @@ import {
   districtGroups,
   districtName,
   deriveTransitPath,
+  transitStopMarkers,
   type PlanGeometry,
 } from './plan-geometry';
 import { roadWidth } from './route-labels';
@@ -18,6 +19,7 @@ import {
 import type {
   Grade,
   ViewLevel,
+  LandmarkFeature,
   LandmarkKind,
   TransitMode,
   MapPlan,
@@ -1005,6 +1007,7 @@ function drawTransit(
   selectedId: string | null,
   daylight: boolean,
   xray = false,
+  landmarks?: readonly LandmarkFeature[],
 ): void {
   ctx.save();
   ctx.scale(scale, scale);
@@ -1043,7 +1046,7 @@ function drawTransit(
     }
   }
   for (const line of lines) {
-    for (const stop of line.stops) {
+    for (const stop of transitStopMarkers(line, landmarks)) {
       ctx.beginPath();
       ctx.arc(stop.x, stop.y, ROUTE_INK.stop, 0, ROUTE_INK.turn);
       ctx.fillStyle = fill;
@@ -1145,6 +1148,8 @@ function drawServices(
         layers.transit.opacity * levelAlpha(viewLevel, grade),
         track,
         daylight,
+        false,
+        geometry.landmarks,
       );
     }
   }
@@ -1171,6 +1176,7 @@ function drawServices(
     track,
     daylight,
     xray,
+    geometry.landmarks,
   );
 }
 

@@ -6,6 +6,7 @@ import {
   districtGroups,
   derivePlanGeometry,
   deriveTransitPath,
+  transitStopMarkers,
   type DerivedRoad,
 } from './plan-geometry';
 import { completeLayers } from './preset-index';
@@ -279,7 +280,7 @@ function transit(ctx: CanvasRenderingContext2D, plan: MapPlan, px: number): void
     }
     ctx.lineCap = 'round';
     strokeLine(ctx, deriveTransitPath(line.stops), CONSTRUCTION.transitPx * px, color, dash);
-    for (const stop of line.stops) {
+    for (const stop of transitStopMarkers(line, plan.landmarks)) {
       ctx.beginPath();
       ctx.arc(stop.x, stop.y, CONSTRUCTION.stopPx * px, 0, Math.PI * 2);
       ctx.fillStyle = color;

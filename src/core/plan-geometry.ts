@@ -1,4 +1,13 @@
-import type { MapPlan, Point2D, RoadFeature, ZoneFeature } from '../types/planner';
+import type {
+  LandmarkFeature,
+  LandmarkKind,
+  MapPlan,
+  Point2D,
+  RoadFeature,
+  TransitFeature,
+  TransitMode,
+  ZoneFeature,
+} from '../types/planner';
 import { resolveJunction, type Junction } from './interchanges';
 import { metresPerUnit, physicalRoadWidth } from './scale';
 
@@ -839,4 +848,68 @@ export function districtGroups<T extends ZoneFeature>(zones: T[]): T[][] {
     );
   }
   return [...groups.values()];
+}
+
+const TRANSIT_STOP_RULE = Object.freeze({
+  railModes: new Set<TransitMode>(['train', 'freight_rail']),
+  railLandmarks: new Set<LandmarkKind>([
+    'train_station',
+    'freight_station',
+    'transit_hub',
+    'port',
+    'airport',
+  ]),
+  railLandmarkRadius: 24,
+  minUrbanStopSpacing: 14,
+});
+
+/**
+ * 从交通线轨迹折点中筛选真正需要绘制站点圆点或站台的停靠点，避免把原版弯曲铁轨或道路折线的加密曲线点误画成一串密集站点。
+ * - 铁路（`train` / `freight_rail`）：当规划已标出火车站、货运站、枢纽、港口或机场地标时，仅在各铁路地标
+ *   最近的一个轨道折点保留站点标记；未标铁路地标的示例图退回按最小站距过滤。
+ * - 城市公交/轨交及其他线路：保留起点与间距不小于最小站距（14 规划单位，约 200–240 m）的停靠点，自动滤除弯道加密折点。
+ * @throws 无。
+ */
+export function transitStopMarkers(
+  line: Pick<TransitFeature, 'mode' | 'stops'>,
+  landmarks?: readonly LandmarkFeature[],
+): Point2D[] {
+  const stops = line.stops;
+  if (stops.length === 0) {
+    return [];
+  }
+
+  if (TRANSIT_STOP_RULE.railModes.has(line.mode) && landmarks && landmarks.length > 0) {
+    const railHubs = landmarks.filter((mark) => TRANSIT_STOP_RULE.railLandmarks.has(mark.kind));
+    if (railHubs.length > 0) {
+      const pickedIndices = new Set<number>();
+      for (const hub of railHubs) {
+        let bestIndex = -1;
+        let bestDistance: number = TRANSIT_STOP_RULE.railLandmarkRadius;
+        for (let index = 0; index < stops.length; index += 1) {
+          const point = stops[index]!;
+          const dist = Math.hypot(point.x - hub.position.x, point.y - hub.position.y);
+          if (dist <= bestDistance) {
+            bestDistance = dist;
+            bestIndex = index;
+          }
+        }
+        if (bestIndex >= 0) {
+          pickedIndices.add(bestIndex);
+        }
+      }
+      return stops.filter((_, index) => pickedIndices.has(index));
+    }
+  }
+
+  const kept: Point2D[] = [stops[0]!];
+  for (let index = 1; index < stops.length; index += 1) {
+    const point = stops[index]!;
+    const prev = kept[kept.length - 1]!;
+    const dist = Math.hypot(point.x - prev.x, point.y - prev.y);
+    if (dist >= TRANSIT_STOP_RULE.minUrbanStopSpacing) {
+      kept.push(point);
+    }
+  }
+  return kept;
 }

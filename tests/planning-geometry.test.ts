@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { derivePlanGeometry, districtGroups, districtName } from '../src/core/plan-geometry';
+import {
+  derivePlanGeometry,
+  districtGroups,
+  districtName,
+  transitStopMarkers,
+} from '../src/core/plan-geometry';
 import { buildSameDistrictEdgeSet } from '../src/core/renderer';
 import { validatePlan } from '../src/core/schema';
 import { newProject } from '../src/core/projects';
@@ -220,4 +225,40 @@ it('街坊接入真实样条而不改写主路控制点，重新生成保持幂�
     .filter((p) => onLine(p, before) && !onLine(p, plan.roads[0]!.points));
   expect(contacts.length).toBeGreaterThan(FIXTURE.minContacts);
   expect(generateLocalStreets(updatedPlan).updatedPlan).toEqual(updatedPlan);
+});
+
+it('密集弯曲铁路仅在真实车站地标处保留站点，城市公交过滤弯道加密折点', () => {
+  const denseRail = Array.from({ length: 40 }, (_, index) => ({
+    x: 100 + index * 4,
+    y: 200 + Math.sin(index * 0.2) * 3,
+  }));
+  const station = denseRail[15]!;
+  const railStops = transitStopMarkers({ mode: 'train', stops: denseRail }, [
+    {
+      id: 's1',
+      name: '原湾站',
+      kind: 'train_station',
+      position: { x: station.x + 1, y: station.y },
+    },
+  ]);
+  expect(railStops).toEqual([station]);
+
+  const noStationRail = transitStopMarkers({ mode: 'freight_rail', stops: denseRail }, [
+    { id: 's2', name: '远端港', kind: 'port', position: { x: 800, y: 800 } },
+  ]);
+  expect(noStationRail).toEqual([]);
+
+  const urbanBus = [
+    { x: 100, y: 100 },
+    { x: 104, y: 102 },
+    { x: 108, y: 104 },
+    { x: 125, y: 104 },
+    { x: 130, y: 106 },
+    { x: 160, y: 106 },
+  ];
+  expect(transitStopMarkers({ mode: 'bus', stops: urbanBus })).toEqual([
+    { x: 100, y: 100 },
+    { x: 125, y: 104 },
+    { x: 160, y: 106 },
+  ]);
 });

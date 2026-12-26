@@ -793,11 +793,84 @@ namespace SkylinesMapPlanner.Core
                     elevation,
                     points,
                     frame);
-                foreach (Point2D stop in line.Stops)
+                foreach (Point2D stop in FilterTransitStopMarkers(line, plan.Landmarks))
                 {
                     Circle(frame.ToWorldXZ(stop), StopM, color);
                 }
             }
+        }
+
+        private static List<Point2D> FilterTransitStopMarkers(TransitFeature line, LandmarkFeature[] landmarks)
+        {
+            var result = new List<Point2D>();
+            if (line.Stops == null || line.Stops.Length == 0)
+            {
+                return result;
+            }
+
+            const double railLandmarkRadius = 24.0;
+            const double minUrbanStopSpacing = 14.0;
+            bool isRail = line.Mode == "train" || line.Mode == "freight_rail";
+            if (isRail && landmarks != null && landmarks.Length > 0)
+            {
+                var railHubs = new List<LandmarkFeature>();
+                foreach (var mark in landmarks)
+                {
+                    if (mark.Kind == "train_station"
+                        || mark.Kind == "freight_station"
+                        || mark.Kind == "transit_hub"
+                        || mark.Kind == "port"
+                        || mark.Kind == "airport")
+                    {
+                        railHubs.Add(mark);
+                    }
+                }
+                if (railHubs.Count > 0)
+                {
+                    var picked = new HashSet<int>();
+                    foreach (var hub in railHubs)
+                    {
+                        int bestIndex = -1;
+                        double bestDistance = railLandmarkRadius;
+                        for (int i = 0; i < line.Stops.Length; i++)
+                        {
+                            double dx = line.Stops[i].X - hub.Position.X;
+                            double dy = line.Stops[i].Y - hub.Position.Y;
+                            double dist = Math.Sqrt(dx * dx + dy * dy);
+                            if (dist <= bestDistance)
+                            {
+                                bestDistance = dist;
+                                bestIndex = i;
+                            }
+                        }
+                        if (bestIndex >= 0)
+                        {
+                            picked.Add(bestIndex);
+                        }
+                    }
+                    for (int i = 0; i < line.Stops.Length; i++)
+                    {
+                        if (picked.Contains(i))
+                        {
+                            result.Add(line.Stops[i]);
+                        }
+                    }
+                    return result;
+                }
+            }
+
+            result.Add(line.Stops[0]);
+            for (int i = 1; i < line.Stops.Length; i++)
+            {
+                Point2D prev = result[result.Count - 1];
+                double dx = line.Stops[i].X - prev.X;
+                double dy = line.Stops[i].Y - prev.Y;
+                if (Math.Sqrt(dx * dx + dy * dy) >= minUrbanStopSpacing)
+                {
+                    result.Add(line.Stops[i]);
+                }
+            }
+            return result;
         }
 
         private void Notes(MapPlan plan)
