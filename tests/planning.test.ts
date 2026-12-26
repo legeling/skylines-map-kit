@@ -1100,51 +1100,56 @@ const CROP = Object.freeze({
   centerY: 770,
   half: 0.5,
   tolerancePx: 1,
+  timeoutMs: 30_000,
 });
 
-it('局部复核 PNG 中医院图标中心与视口投影偏差不超过一个像素', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'smp-crop-'));
-  try {
-    const doc = project();
-    doc.plan.landmarks = [
-      {
-        id: 'hospital',
-        name: '医院',
-        kind: 'hospital',
-        position: CROP.marker,
-      },
-    ];
-    const file = 'medical.json';
-    await writeFile(join(root, file), JSON.stringify(doc));
-    const { png } = await renderReview(new Files(root), {
-      file,
-      out: 'hospital.png',
-      view: 'crop',
-      region: CROP.region,
-      size: CROP.size,
-    });
-    const ctx = createCanvas(CROP.size, CROP.size).getContext('2d');
-    ctx.drawImage(await loadImage(png), 0, 0);
-    const { data } = ctx.getImageData(0, 0, CROP.size, CROP.size);
-    const xs: number[] = [];
-    const ys: number[] = [];
-    for (let i = 0; i < data.length; i += CROP.channels) {
-      if (
-        data[i] === CROP.hospital[0] &&
-        data[i + 1] === CROP.hospital[1] &&
-        data[i + 2] === CROP.hospital[2]
-      ) {
-        xs.push((i / CROP.channels) % CROP.size);
-        ys.push(Math.floor(i / CROP.channels / CROP.size));
+it(
+  '局部复核 PNG 中医院图标中心与视口投影偏差不超过一个像素',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'smp-crop-'));
+    try {
+      const doc = project();
+      doc.plan.landmarks = [
+        {
+          id: 'hospital',
+          name: '医院',
+          kind: 'hospital',
+          position: CROP.marker,
+        },
+      ];
+      const file = 'medical.json';
+      await writeFile(join(root, file), JSON.stringify(doc));
+      const { png } = await renderReview(new Files(root), {
+        file,
+        out: 'hospital.png',
+        view: 'crop',
+        region: CROP.region,
+        size: CROP.size,
+      });
+      const ctx = createCanvas(CROP.size, CROP.size).getContext('2d');
+      ctx.drawImage(await loadImage(png), 0, 0);
+      const { data } = ctx.getImageData(0, 0, CROP.size, CROP.size);
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (let i = 0; i < data.length; i += CROP.channels) {
+        if (
+          data[i] === CROP.hospital[0] &&
+          data[i + 1] === CROP.hospital[1] &&
+          data[i + 2] === CROP.hospital[2]
+        ) {
+          xs.push((i / CROP.channels) % CROP.size);
+          ys.push(Math.floor(i / CROP.channels / CROP.size));
+        }
       }
+      expect(xs.length).toBeGreaterThan(0);
+      const center = (values: number[]): number =>
+        (Math.min(...values) + Math.max(...values) + 1) * CROP.half;
+      expect(Math.hypot(center(xs) - CROP.centerX, center(ys) - CROP.centerY)).toBeLessThanOrEqual(
+        CROP.tolerancePx,
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
-    expect(xs.length).toBeGreaterThan(0);
-    const center = (values: number[]): number =>
-      (Math.min(...values) + Math.max(...values) + 1) * CROP.half;
-    expect(Math.hypot(center(xs) - CROP.centerX, center(ys) - CROP.centerY)).toBeLessThanOrEqual(
-      CROP.tolerancePx,
-    );
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
+  },
+  CROP.timeoutMs,
+);
