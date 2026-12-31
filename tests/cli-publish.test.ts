@@ -8,8 +8,14 @@ import { createInterface } from 'node:readline';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { login } from '../src/cli/publish';
+import { buildRelief } from '../src/core/planning/analyze';
+import { renderShowcasePoster } from '../src/core/poster-renderer';
 import { blankPlan, newProject } from '../src/core/projects';
 import { SAMPLE_PRESETS } from '../src/core/presets';
+import { encodeWaterMask } from '../src/core/survey';
+import type { Project } from '../src/core/schema';
+import type { MapPlan } from '../src/types/planner';
+import { heightProject } from './height-project';
 
 const fixture = Object.freeze({
   bin: resolve('src/cli/bin.mjs'),
@@ -25,10 +31,18 @@ const fixture = Object.freeze({
   fileMode: 0o600,
   dirMode: 0o700,
   permissions: 0o777,
+  renderSide: 2048,
   side: 800,
   width: 1600,
   height: 900,
   webpPrefix: 'data:image/webp;base64,',
+  webpQuality: 78,
+  maskSide: 2,
+  wetCells: Uint8Array.of(1, 0, 0, 0),
+  railway: [
+    { x: 100, y: 600 },
+    { x: 900, y: 800 },
+  ],
   timeoutMs: 20_000,
   loginTimeoutMs: 5 * 60 * 1000,
   ok: 200,
@@ -175,13 +189,39 @@ async function signIn(): Promise<void> {
  * 验证上传的 WebP 可被真实解码且长宽符合预期。
  * @throws 封面格式错误或解码失败时抛出错误。
  */
-async function checkCover(body: Call['body'], height: number): Promise<void> {
+async function checkCover(body: Call['body'], height: number): Promise<Buffer> {
   const data = String(body.coverDataUrl);
   expect(data.startsWith(fixture.webpPrefix)).toBe(true);
   const bytes = Buffer.from(data.slice(fixture.webpPrefix.length), 'base64');
   expect(bytes.toString('latin1')).toMatch(/^RIFF[\s\S]{4}WEBP/);
   const image = await loadImage(bytes);
   expect([image.width, image.height]).toEqual([fixture.side, height]);
+  return bytes;
+}
+
+/**
+ * 模拟网页端只传已解码的地形和原始矢量，与 CLI 上传的 WebP 逐字节对照。
+ * @throws 地形解码、建筑制图或 WebP 编码失败时透传错误。
+ */
+async function webCover(plan: MapPlan, project?: Project): Promise<Buffer> {
+  const source = createCanvas(fixture.renderSide, fixture.renderSide);
+  const sourceCtx = source.getContext('2d') as unknown as CanvasRenderingContext2D;
+  let relief = null;
+  if (project) {
+    relief = buildRelief(project);
+  }
+  renderShowcasePoster(sourceCtx, plan, {
+    size: fixture.renderSide,
+    sheet: 'plan',
+    relief,
+    geojsonOverlay: project?.geojson ?? null,
+  });
+  const canvas = createCanvas(fixture.side, fixture.side);
+  const targetCtx = canvas.getContext('2d');
+  targetCtx.imageSmoothingEnabled = true;
+  targetCtx.imageSmoothingQuality = 'high';
+  targetCtx.drawImage(source, 0, 0, fixture.side, fixture.side);
+  return canvas.encode('webp', fixture.webpQuality);
 }
 
 it(
@@ -363,7 +403,45 @@ it(
       style: expect.any(String),
       coverDataUrl: expect.any(String),
     });
-    await checkCover(call.body, fixture.side);
+    const bytes = await checkCover(call.body, fixture.side);
+    expect(bytes.equals(await webCover(plan))).toBe(true);
+  },
+  fixture.timeoutMs,
+);
+
+it(
+  '完整工程的封面使用本地高程、水域掩膜和原版铁路，公开接口只收到规划与成图',
+  async () => {
+    await signIn();
+    const project = heightProject('cs2', true);
+    project.landscape!.survey = {
+      waterMask: encodeWaterMask(fixture.maskSide, fixture.wetCells),
+    };
+    project.geojson!.lines.push({
+      kind: 'road',
+      transport: 'rail',
+      points: fixture.railway,
+    });
+    project.geojson!.featureCount++;
+    await writeFile(join(root, 'valley.json'), JSON.stringify(project));
+
+    const output = await run('publish', 'valley.json', '--json');
+    expect(output.code).toBe(fixture.success);
+    const { body } = calls.at(-1)!;
+    const { plan } = project;
+    expect(body).toEqual({
+      title: plan.title,
+      summary: plan.summary,
+      mapName: project.projectName,
+      game: plan.gameVersion,
+      style: 'balanced',
+      plan,
+      coverDataUrl: expect.any(String),
+    });
+    expect(JSON.stringify(body)).not.toContain(project.terrain!);
+    const bytes = await checkCover(body, fixture.side);
+    expect(bytes.equals(await webCover(plan, project))).toBe(true);
+    expect(bytes.equals(await webCover(plan))).toBe(false);
   },
   fixture.timeoutMs,
 );

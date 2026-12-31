@@ -2,11 +2,12 @@ import { browserIO } from './protocol/browser';
 import { drawInk } from './protocol/draw-ink';
 import { pngBytes } from './protocol/png';
 import { type Project } from './schema';
+import type { Relief } from './terrain/grid';
 import { renderBlueprint, fullLayers } from './renderer';
 import { paintCalibration } from './construction';
 import { posterDimensions, renderShowcasePoster, type PosterSheet } from './poster-renderer';
 import type { SampleKind } from './surfaces';
-import type { GeoJsonOverlay, LayerConfig, LayerId, MapPlan } from '../types/planner';
+import type { GeoJsonOverlay, LayerConfig, LayerId, MapPlan, Phase } from '../types/planner';
 
 export function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -90,13 +91,15 @@ export async function exportCalibrationPng(params: {
 }
 
 /**
- * 导出精装总体规划展板 PNG（总规全景、交通、产业、居住公服），与 CLI `smp render --mode showcase` 共享同一套渲染器。
+ * 按预览所选分期导出展板 PNG，建筑总规可直接复用网页已解码的地形。
  * @throws 浏览器不支持 Canvas 或 PNG 编码失败时抛出错误。
  */
 export async function exportMasterplanPosterPng(params: {
   plan: MapPlan;
   sheet: PosterSheet;
-  project?: import('./schema').Project;
+  project?: Project;
+  relief?: Relief | null;
+  maxPhase?: Phase;
   region?: import('./planning/analyze').Region;
   terrainImage: CanvasImageSource | null;
   terrainKind?: SampleKind;
@@ -117,6 +120,8 @@ export async function exportMasterplanPosterPng(params: {
     sheet: params.sheet,
     region: params.region,
     project: params.project,
+    relief: params.relief,
+    maxPhase: params.maxPhase,
     terrainImage: params.terrainImage,
     terrainKind: params.terrainKind,
     photo: params.photo,

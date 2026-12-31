@@ -57,13 +57,13 @@ const GAME_STREETS = Object.freeze({
   cs2: Object.freeze({
     pitchM: Object.freeze<Partial<Record<ZoneCategory, readonly [number, number]>>>({
       residential_low: [128, 224],
-      residential_medium: [120, 208],
+      residential_medium: [112, 192],
       residential_high: [112, 192],
       commercial: [112, 192],
-      mixed_use: [120, 208],
-      office: [128, 224],
+      mixed_use: [112, 192],
+      office: [112, 208],
       industrial: [128, 240],
-      university: [128, 224],
+      university: [112, 208],
     }),
     minimumM: 64,
     gardenM: 112,
@@ -721,27 +721,80 @@ function insertHosts(plan: MapPlan, roads: RoadFeature[]): RoadFeature[] {
   });
 }
 
-/** 在最终派生曲线上复核坡度、水体和真实接入，防止圆角绕过控制点检查。
+/**
+ * 计算点到折线所有线段的最小距离，用于精确定位冲突落在哪一条拓扑边上。
  * @throws 无。
  */
-function finalize(plan: MapPlan, generated: Map<RoadFeature, Site>): RoadFeature[] {
+function pointToLineDistance(point: Point2D, line: Line): number {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const a = line[i - 1]!;
+    const b = line[i]!;
+    const d = distance(point, projectPoint(point, a, b));
+    if (d < best) {
+      best = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * 将一条道路上存活的拓扑边合并为若干连续折线段，避免局部冲突时整条误删或跨空洞错连。
+ * @throws 无。
+ */
+function mergeLiveEdgeRuns(edges: Edge[]): Line[] {
+  const ordered = edges.slice().sort((a, b) => a.start - b.start);
+  const runs: Line[] = [];
+  for (const edge of ordered) {
+    const prev = runs.at(-1);
+    if (prev && distance(prev.at(-1)!, edge.from) < STREET.epsilon) {
+      prev.push(...edge.points.slice(1));
+    } else {
+      runs.push(edge.points.slice());
+    }
+  }
+  return runs;
+}
+
+/** 在最终派生曲线上复核坡度、水体和真实接入，防止圆角绕过控制点检查。
+ * 局部擦边冲突优先只剔除受影响的拓扑边并保留其余健康街段，避免整条误删掏空街坊。
+ * @throws 无。
+ */
+function finalize(
+  plan: MapPlan,
+  generated: Map<RoadFeature, Site>,
+  allocateId: (template: RoadFeature) => string,
+): RoadFeature[] {
   let roads = [...generated.keys()];
   const base = derivePlanGeometry(plan).roads.filter(
     (r) => r.tier !== 'highway' && (!r.grade || r.grade === 'ground'),
   );
+  const km = metresPerUnit(plan);
   while (roads.length) {
     const all = { ...plan, roads: plan.roads.concat(roads) };
     const derived = derivePlanGeometry(all).roads;
     const paths = derived.slice(plan.roads.length);
-    const spans = new Map<RoadFeature, Line>();
     const graph = streetGraph([...base, ...paths]);
-    const ports = new Set<JunctionPoint>(),
-      terminals = new Set<JunctionPoint>();
+    const ports = new Set<JunctionPoint>();
+    const terminals = new Set<JunctionPoint>();
     const valid = new Set<Edge>();
     const rejected = new Set<RoadFeature>();
+    const badEdges = new Set<Edge>();
+    const edgesByRoad = new Map<RoadFeature, Edge[]>();
+
+    for (const edge of graph.edges) {
+      if (edge.index < base.length) {
+        continue;
+      }
+      const road = roads[edge.index - base.length]!;
+      const list = edgesByRoad.get(road) ?? [];
+      list.push(edge);
+      edgesByRoad.set(road, list);
+    }
+
     for (const [i, path] of paths.entries()) {
-      const road = roads[i]!,
-        site = generated.get(road)!;
+      const road = roads[i]!;
+      const site = generated.get(road)!;
       if (
         !validPath(path.points, false) ||
         !clearPath(site, path.points, road.grade === 'elevated')
@@ -749,25 +802,44 @@ function finalize(plan: MapPlan, generated: Map<RoadFeature, Site>): RoadFeature
         rejected.add(road);
       }
     }
-    for (const { first, second } of roadConflicts(derived, metresPerUnit(plan))) {
-      const later = roads[second - plan.roads.length];
-      const earlier = roads[first - plan.roads.length];
+
+    for (const hit of roadConflicts(derived, km)) {
+      const later = roads[hit.second - plan.roads.length];
+      const earlier = roads[hit.first - plan.roads.length];
       if (!later || rejected.has(later) || (earlier && rejected.has(earlier))) {
         continue;
       }
+      let victim = later;
       if (earlier?.tier === 'local' && later.tier === 'collector') {
-        rejected.add(earlier);
-      } else {
-        rejected.add(later);
+        victim = earlier;
+      }
+      const victimEdges = edgesByRoad.get(victim) ?? [];
+      const canTrimLocally = !victim.grade && victim.curve !== 'spline' && victimEdges.length > 1;
+      if (!canTrimLocally) {
+        rejected.add(victim);
+        continue;
+      }
+      const hitRadius =
+        (physicalRoadWidthM(victim) + Math.abs(hit.clearanceM) + STREET.clearanceToleranceM) / km;
+      let marked = 0;
+      for (const edge of victimEdges) {
+        if (pointToLineDistance(hit.position, edge.points) <= hitRadius) {
+          badEdges.add(edge);
+          marked++;
+        }
+      }
+      if (marked === 0 || marked >= victimEdges.length) {
+        rejected.add(victim);
       }
     }
+
     for (const node of graph.nodes) {
       if (node.edges.some((e) => e.index < base.length)) {
         ports.add(node);
       }
       for (const e of node.edges) {
         const road = roads[e.index - base.length];
-        if (!road || rejected.has(road)) {
+        if (!road || rejected.has(road) || badEdges.has(e)) {
           continue;
         }
         if (road.note === STREET.tailNote && distance(node, road.points.at(-1)!) < STREET.epsilon) {
@@ -776,26 +848,30 @@ function finalize(plan: MapPlan, generated: Map<RoadFeature, Site>): RoadFeature
         valid.add(e);
       }
     }
+
     const live = connected(valid, ports, terminals);
+    const liveByRoad = new Map<RoadFeature, Edge[]>();
     const partial = new Set<RoadFeature>();
     for (const edge of graph.edges) {
-      if (!live.has(edge) && edge.index >= base.length) {
-        partial.add(roads[edge.index - base.length]!);
-      }
-      if (!live.has(edge)) {
+      if (edge.index < base.length) {
         continue;
       }
       const road = roads[edge.index - base.length]!;
-      const ends = spans.get(road) ?? [edge.from];
-      ends[1] = edge.to;
-      spans.set(road, ends);
+      if (!live.has(edge)) {
+        partial.add(road);
+        continue;
+      }
+      const list = liveByRoad.get(road) ?? [];
+      list.push(edge);
+      liveByRoad.set(road, list);
     }
-    // 只修剪剥离出的树枝。删掉整条长街会连锁拆掉仍然相连的街坊。
+
+    // 只修剪剥离出的树枝或冲突边。删掉整条长街会连锁拆掉仍然相连的街坊。
     const next: RoadFeature[] = [];
     let changed = false;
     for (const road of roads) {
-      const span = spans.get(road);
-      if (!span) {
+      const surviving = liveByRoad.get(road);
+      if (!surviving || surviving.length === 0) {
         changed = true;
         continue;
       }
@@ -803,22 +879,46 @@ function finalize(plan: MapPlan, generated: Map<RoadFeature, Site>): RoadFeature
         next.push(road);
         continue;
       }
-      const first = road.points.findIndex((p) => distance(p, span[0]!) < STREET.epsilon);
-      let last = -1;
-      for (let i = road.points.length - 1; i >= 0; i--) {
-        if (distance(road.points[i]!, span[1]!) < STREET.epsilon) {
-          last = i;
-          break;
-        }
-      }
-      if (first === 0 && last === road.points.length - 1) {
-        next.push(road);
+      changed = true;
+      if (road.grade) {
         continue;
       }
-      changed = true;
-      if (first >= 0 && last > first && last < road.points.length && !road.grade) {
-        road.points = road.points.slice(first, last + 1);
-        next.push(road);
+      if (road.curve === 'spline') {
+        const ordered = surviving.slice().sort((a, b) => a.start - b.start);
+        const startPt = ordered[0]!.from;
+        const endPt = ordered.at(-1)!.to;
+        const first = road.points.findIndex((p) => distance(p, startPt) < STREET.epsilon);
+        let last = -1;
+        for (let i = road.points.length - 1; i >= 0; i--) {
+          if (distance(road.points[i]!, endPt) < STREET.epsilon) {
+            last = i;
+            break;
+          }
+        }
+        if (first >= 0 && last > first && last < road.points.length) {
+          road.points = road.points.slice(first, last + 1);
+          next.push(road);
+        }
+        continue;
+      }
+      const runs = mergeLiveEdgeRuns(surviving);
+      const site = generated.get(road)!;
+      for (const [idx, runPoints] of runs.entries()) {
+        if (runPoints.length < 2) {
+          continue;
+        }
+        if (idx === 0) {
+          road.points = runPoints;
+          next.push(road);
+        } else {
+          const piece: RoadFeature = {
+            ...road,
+            id: allocateId(road),
+            points: runPoints,
+          };
+          generated.set(piece, site);
+          next.push(piece);
+        }
       }
     }
     if (!changed) {
@@ -1043,7 +1143,22 @@ export function generateLocalStreets(
       }
     }
   }
-  const roads = finalize(plan, generated);
+  const allocateId = (template: RoadFeature): string => {
+    const zoneId = owner(template) ?? 'split';
+    let prefix = 'local-';
+    if (template.tier === 'collector') {
+      prefix = 'collector-auto-';
+    }
+    const stem = prefix + zoneId + '-';
+    let number = serial.get(stem) ?? 0;
+    do {
+      number++;
+    } while (ids.has(stem + number));
+    serial.set(stem, number);
+    ids.add(stem + number);
+    return stem + number;
+  };
+  const roads = finalize(plan, generated, allocateId);
   if (!selected && roads.length && options.replaceExisting !== false) {
     const derived = derivePlanGeometry({ ...plan, roads: plan.roads.concat(roads) }).roads;
     const elevated: RoadFeature[] = derived.filter((r) => r.grade === 'elevated');

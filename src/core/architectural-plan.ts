@@ -2,6 +2,7 @@ import { placeAsset } from './assets';
 import { contours } from 'd3-contour';
 import type {
   GeoJsonOverlay,
+  LandmarkKind,
   MapPlan,
   Phase,
   Point2D as P,
@@ -29,9 +30,10 @@ import { decodeWaterMask } from './survey';
 import { atUV, toMetres, isWet, type Relief } from './terrain/grid';
 
 type Context = CanvasRenderingContext2D;
-interface PlanOptions {
+export interface PlanOptions {
   size: number;
   project?: Project;
+  relief?: Relief | null;
   roadsOnly?: boolean;
   region?: Region;
   maxPhase?: Phase;
@@ -95,38 +97,51 @@ const INK = Object.freeze({
 });
 const PRINT = Object.freeze({
   page: 2048,
-  footer: 82,
+  footer: 124,
   margin: 16,
   font: '"PingFang SC", "Microsoft YaHei", sans-serif',
-  label: 21,
-  labelWidth: 220,
+  label: 20,
+  facilityLabel: 19,
+  labelWidth: 200,
   labelOffsets: [0, -0.22, 0.22, -0.36, 0.36],
-  labelVisibleRatio: 0.14,
+  labelVisibleRatio: 0.16,
   railLegendX: 1290,
   parkLegendX: 1490,
-  parkIcon: 24,
-  labelGap: 42,
+  parkIcon: 22,
+  labelGap: 40,
   labelHalo: 6,
-  legend: 21,
-  legendY: 41,
-  legendStart: 53,
-  legendStep: 310,
-  legendLine: 74,
-  legendOffset: 92,
-  scaleEnd: 1988,
+  legend: 20,
+  legendSub: 18,
+  legendRow1Y: 90,
+  legendRow2Y: 38,
+  legendStart: 44,
+  legendStep: 300,
+  legendLine: 68,
+  legendOffset: 84,
+  scaleEnd: 1996,
   scaleLimit: 245,
   scaleWidth: 4,
   scaleHeight: 9,
-  scaleLabel: 19,
+  scaleLabel: 18,
   defaultCollectorLanes: 2,
   wideCollectorLanes: 4,
   scaleSteps: [5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1],
-  legendWeights: [18, 16, 13, 9],
+  legendWeights: [16, 14, 12, 8],
   titles: ['高速公路', '主干道 · 4–6 车道', '次干道 · 2–4 车道', '支路 · 2 车道'],
   levels: ['highway', 'arterial', 'collector', 'local'] as const,
+  pinRadius: 11.5,
+  pinStroke: 2.6,
+  pinGlyph: 13,
+  pinLabelGap: 18,
+  pinSpreadFull: 78,
+  pinSpreadZoom: 22,
+  pinSameKindFull: 96,
+  zoomThreshold: 650,
+  streetSuffix: /[街巷路道弄胡同]$/,
   walkM: 5,
   walkTurn: 0.32,
   portalM: 4,
+  portalMinPx: 2,
   tunnelM: 6,
   forestStepM: 68,
   seed: 1,
@@ -838,7 +853,7 @@ function tunnels(f: Frame, dash: number): void {
         ctx,
         [along(a, normal, -half), along(a, normal, half)],
         INK.border,
-        Math.max(PRINT.portalM / km, PRINT.edgePx / px),
+        Math.max(PRINT.portalM / km, PRINT.portalMinPx / px),
       );
     }
   }
@@ -873,6 +888,11 @@ function network(f: Frame): void {
     ctx.setLineDash([]);
   }
   const draw = (roads: typeof ground, above: boolean): void => {
+    const previousCap = ctx.lineCap;
+    if (above) {
+      // 高架桥阴影与边线在桥头平齐截断，避免圆帽叠画在地面路面上形成假断缝。
+      ctx.lineCap = 'butt';
+    }
     for (const r of roads) {
       if (above) {
         stroke(ctx, r.points, INK.shadow, width(r) + (2 * PRINT.deckShadowM) / km);
@@ -881,6 +901,9 @@ function network(f: Frame): void {
       if (r.note === STREET.tailNote) {
         disc(ctx, r.points.at(-1)!, HILL.terminalClearanceM / km + rim / 2, INK.border);
       }
+    }
+    if (above) {
+      ctx.lineCap = previousCap;
     }
     for (const tier of PRINT.levels.slice().reverse()) {
       for (const r of roads) {
@@ -945,19 +968,361 @@ function network(f: Frame): void {
   );
 }
 
-/** 仅给可见片区标注一次，超出边界或相互遮挡时舍弃小片区。
+interface PinStyle {
+  readonly glyph: string;
+  readonly color: string;
+  readonly priority: 1 | 2 | 3;
+}
+
+// 建筑图式微图标配色与层级：1 级全图必显、2 级全图去重显示、3 级局部放大展开。
+const PIN_STYLES: Readonly<Partial<Record<LandmarkKind, PinStyle>>> = Object.freeze({
+  airport: Object.freeze({ glyph: '机', color: '#2c6e85', priority: 1 }),
+  port: Object.freeze({ glyph: '港', color: '#2c6e85', priority: 1 }),
+  train_station: Object.freeze({ glyph: '站', color: '#2c6e85', priority: 1 }),
+  freight_station: Object.freeze({ glyph: '货', color: '#7a5a44', priority: 1 }),
+  university: Object.freeze({ glyph: '学', color: '#6d5c8c', priority: 1 }),
+  power: Object.freeze({ glyph: '电', color: '#b8832c', priority: 1 }),
+  water: Object.freeze({ glyph: '水', color: '#3c7e96', priority: 1 }),
+  sewage: Object.freeze({ glyph: '污', color: '#58717a', priority: 1 }),
+  cemetery: Object.freeze({ glyph: '殡', color: '#5d5866', priority: 1 }),
+  recycling: Object.freeze({ glyph: '环', color: '#557d5a', priority: 1 }),
+  hospital: Object.freeze({ glyph: '+', color: '#c45b4d', priority: 1 }),
+  civic: Object.freeze({ glyph: '政', color: '#6d5c8c', priority: 1 }),
+  fire: Object.freeze({ glyph: '消', color: '#c77535', priority: 2 }),
+  police: Object.freeze({ glyph: '警', color: '#3d6b99', priority: 2 }),
+  culture: Object.freeze({ glyph: '文', color: '#6d5c8c', priority: 2 }),
+  transit_hub: Object.freeze({ glyph: '枢', color: '#2c6e85', priority: 2 }),
+  park_eco: Object.freeze({ glyph: '景', color: '#4e8a62', priority: 2 }),
+  school: Object.freeze({ glyph: '校', color: '#7a6b99', priority: 3 }),
+  metro_station: Object.freeze({ glyph: 'M', color: '#2c6e85', priority: 3 }),
+  bus_station: Object.freeze({ glyph: '公', color: '#3c7e96', priority: 3 }),
+  park_ride: Object.freeze({ glyph: 'P', color: '#58717a', priority: 3 }),
+  post_telecom: Object.freeze({ glyph: '邮', color: '#557d5a', priority: 3 }),
+});
+
+const WIND_PIN_STYLE: PinStyle = Object.freeze({
+  glyph: '风',
+  color: '#3f8c7b',
+  priority: 1,
+});
+const WIND_NAME_PATTERN = /(风电|风力|风机|wind)/i;
+
+const ANCHOR_PIN_KINDS: ReadonlySet<LandmarkKind> = Object.freeze(
+  new Set<LandmarkKind>(['airport', 'port', 'train_station', 'freight_station', 'university']),
+);
+
+const ZONE_TO_PIN: Readonly<Partial<Record<ZoneCategory, LandmarkKind>>> = Object.freeze({
+  airport: 'airport',
+  port: 'port',
+  rail_hub: 'train_station',
+  university: 'university',
+  power: 'power',
+  water_supply: 'water',
+  sewage: 'sewage',
+});
+
+const LEGEND_SWATCHES = Object.freeze([
+  Object.freeze({ label: '居住', color: '#94c7a3' }),
+  Object.freeze({ label: '商住', color: '#d7acbc' }),
+  Object.freeze({ label: '商业', color: '#e5aa92' }),
+  Object.freeze({ label: '办公', color: '#8cbadd' }),
+  Object.freeze({ label: '工业', color: '#dfbf83' }),
+  Object.freeze({ label: '农林矿油', color: '#e9e4be' }),
+  Object.freeze({ label: '公园', color: '#b9d6a5' }),
+]);
+
+const LEGEND_PINS = Object.freeze([
+  Object.freeze({ glyph: '机', label: '机/港/站', color: '#2c6e85' }),
+  Object.freeze({ glyph: '货', label: '货站', color: '#7a5a44' }),
+  Object.freeze({ glyph: '+', label: '医院', color: '#c45b4d' }),
+  Object.freeze({ glyph: '消', label: '消防', color: '#c77535' }),
+  Object.freeze({ glyph: '警', label: '警局', color: '#3d6b99' }),
+  Object.freeze({ glyph: '学', label: '大学/市政', color: '#6d5c8c' }),
+  Object.freeze({ glyph: '电', label: '电/水/污', color: '#b8832c' }),
+  Object.freeze({ glyph: '风', label: '风电', color: '#3f8c7b' }),
+  Object.freeze({ glyph: '景', label: '景区', color: '#4e8a62' }),
+  Object.freeze({ glyph: '环', label: '环卫', color: '#557d5a' }),
+  Object.freeze({ glyph: '殡', label: '殡葬', color: '#5d5866' }),
+]);
+
+interface LabelBox {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
+/** 判别两个文字或图标包围盒是否重叠。
+ * @throws 无。
+ */
+function boxOverlaps(a: LabelBox, b: LabelBox): boolean {
+  return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+}
+
+/** 在指定位置绘制一枚清雅建筑图微图标，支持任意缩放单位。
+ * @throws 画布绘制失败时透传错误。
+ */
+function drawPinBadge(
+  ctx: Context,
+  x: number,
+  y: number,
+  radius: number,
+  glyph: string,
+  color: string,
+  strokeWidth: number,
+  fontSize: number,
+): void {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = INK.paper;
+  ctx.lineWidth = strokeWidth;
+  ctx.stroke();
+
+  ctx.fillStyle = INK.paper;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '700 ' + fontSize + 'px ' + PRINT.font;
+  ctx.fillText(glyph, x, y + fontSize * 0.04);
+}
+
+/** 收集可见地标并补齐未被地标覆盖的刚性设施分区，按优先级绘制微图标与设施名称。
+ * @throws 分区退化或画布绘制失败时透传错误。
+ */
+function drawFacilityAnnotations(f: Frame, unit: number, taken: LabelBox[]): void {
+  const { ctx, region, geometry } = f;
+  const span = Math.max(region.maxX - region.minX, region.maxY - region.minY);
+  const zoomed = span < PRINT.zoomThreshold;
+  let maxPriority = 2;
+  let spreadBase: number = PRINT.pinSpreadFull;
+  if (zoomed) {
+    maxPriority = 3;
+    spreadBase = PRINT.pinSpreadZoom;
+  }
+  const spread = spreadBase * unit;
+  const pinR = PRINT.pinRadius * unit;
+  const pinStroke = PRINT.pinStroke * unit;
+  const pinGlyph = PRINT.pinGlyph * unit;
+
+  interface CandidatePin {
+    readonly id: string;
+    readonly name: string;
+    readonly kind: LandmarkKind;
+    readonly style: PinStyle;
+    readonly position: P;
+  }
+
+  const raw: CandidatePin[] = [];
+  for (const item of geometry.landmarks ?? []) {
+    let style = PIN_STYLES[item.kind];
+    if (item.kind === 'power' && WIND_NAME_PATTERN.test(item.name)) {
+      style = WIND_PIN_STYLE;
+    }
+    if (!style || style.priority > maxPriority) {
+      continue;
+    }
+    const { x, y } = item.position;
+    if (x < region.minX || x > region.maxX || y < region.minY || y > region.maxY) {
+      continue;
+    }
+    raw.push({
+      id: item.id,
+      name: item.name,
+      kind: item.kind,
+      style,
+      position: item.position,
+    });
+  }
+
+  // 若刚性大型设施分区缺少对应地标锚点，则以分区中心补齐标注，避免灰色设施框无字可认。
+  for (const zone of geometry.zones) {
+    const kind = ZONE_TO_PIN[zone.category];
+    if (!kind) {
+      continue;
+    }
+    const style = PIN_STYLES[kind];
+    if (!style) {
+      continue;
+    }
+    const center = polygonInfo(zone.polygon).center;
+    if (
+      center.x < region.minX ||
+      center.x > region.maxX ||
+      center.y < region.minY ||
+      center.y > region.maxY
+    ) {
+      continue;
+    }
+    const covered = raw.some((item) => {
+      const sameGroup =
+        item.kind === kind ||
+        (zone.category === 'rail_hub' &&
+          (item.kind === 'train_station' || item.kind === 'freight_station'));
+      if (!sameGroup) {
+        return false;
+      }
+      return (
+        pointInPolygon(item.position, zone.polygon) ||
+        distance(item.position, center) < spread * 1.4
+      );
+    });
+    if (!covered) {
+      raw.push({
+        id: 'zone-pin-' + zone.id,
+        name: zone.name,
+        kind,
+        style,
+        position: center,
+      });
+    }
+  }
+
+  raw.sort((a, b) => {
+    let aRank = a.style.priority * 2;
+    if (ANCHOR_PIN_KINDS.has(a.kind)) {
+      aRank = 0;
+    }
+    let bRank = b.style.priority * 2;
+    if (ANCHOR_PIN_KINDS.has(b.kind)) {
+      bRank = 0;
+    }
+    return aRank - bRank;
+  });
+
+  // 全图视角先核验文字落位再画微图标，避免次级设施文字撞车后在图面留下密密麻麻的无字孤圆点。
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 ' + PRINT.facilityLabel * unit + 'px ' + PRINT.font;
+  const labelH = PRINT.facilityLabel * 1.32 * unit;
+  const gapY = (PRINT.pinRadius + PRINT.pinLabelGap) * unit;
+  let sameKindSpread = spread;
+  if (!zoomed) {
+    sameKindSpread = PRINT.pinSameKindFull * unit;
+  }
+
+  const placed: CandidatePin[] = [];
+  for (const item of raw) {
+    const isAnchor = ANCHOR_PIN_KINDS.has(item.kind);
+    if (!isAnchor) {
+      const tooCloseSame = placed.some(
+        (other) =>
+          other.kind === item.kind && distance(other.position, item.position) < sameKindSpread,
+      );
+      if (tooCloseSame) {
+        continue;
+      }
+    }
+    const tooCloseAny = placed.some(
+      (other) => distance(other.position, item.position) < pinR * 2.1,
+    );
+    if (tooCloseAny) {
+      continue;
+    }
+
+    const pinBox: LabelBox = {
+      minX: item.position.x - pinR * 1.15,
+      minY: item.position.y - pinR * 1.15,
+      maxX: item.position.x + pinR * 1.15,
+      maxY: item.position.y + pinR * 1.15,
+    };
+    const text = item.name;
+    const textW = ctx.measureText(text).width + 10 * unit;
+    const candidates: P[] = [
+      { x: item.position.x, y: item.position.y - gapY },
+      { x: item.position.x, y: item.position.y + gapY },
+      { x: item.position.x + textW / 2 + pinR * 1.35, y: item.position.y },
+      { x: item.position.x - textW / 2 - pinR * 1.35, y: item.position.y },
+    ];
+    const spot = candidates.find((q) => {
+      const box: LabelBox = {
+        minX: q.x - textW / 2,
+        minY: q.y - labelH / 2,
+        maxX: q.x + textW / 2,
+        maxY: q.y + labelH / 2,
+      };
+      if (
+        box.minX < region.minX ||
+        box.maxX > region.maxX ||
+        box.minY < region.minY ||
+        box.maxY > region.maxY
+      ) {
+        return false;
+      }
+      return !taken.some((existing) => boxOverlaps(box, existing));
+    });
+
+    if (!spot && !isAnchor && !zoomed) {
+      continue;
+    }
+
+    placed.push(item);
+    drawPinBadge(
+      ctx,
+      item.position.x,
+      item.position.y,
+      pinR,
+      item.style.glyph,
+      item.style.color,
+      pinStroke,
+      pinGlyph,
+    );
+    taken.push(pinBox);
+
+    if (spot) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '600 ' + PRINT.facilityLabel * unit + 'px ' + PRINT.font;
+      ctx.strokeStyle = INK.paper;
+      ctx.fillStyle = INK.ink;
+      ctx.lineWidth = PRINT.labelHalo * unit;
+      ctx.strokeText(text, spot.x, spot.y);
+      ctx.fillText(text, spot.x, spot.y);
+      taken.push({
+        minX: spot.x - textW / 2,
+        minY: spot.y - labelH / 2,
+        maxX: spot.x + textW / 2,
+        maxY: spot.y + labelH / 2,
+      });
+    }
+  }
+}
+
+/** 仅给可见片区标注一次，优先让位于设施标注并压减无意义的道路式小街名。
  * @throws 区域退化时透传错误。
  */
-function names(f: Frame, unit: number): void {
+function names(f: Frame, unit: number, taken: LabelBox[]): void {
   const { ctx, region, geometry } = f;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '600 ' + PRINT.label * unit + 'px ' + PRINT.font;
-  const taken: P[] = [];
-  for (const group of districtGroups(geometry.zones)) {
-    const z = group
-      .slice()
-      .sort((a, b) => polygonInfo(b.polygon).area - polygonInfo(a.polygon).area)[0]!;
+  const groups = districtGroups(geometry.zones)
+    .map(
+      (group) =>
+        group.slice().sort((a, b) => polygonInfo(b.polygon).area - polygonInfo(a.polygon).area)[0]!,
+    )
+    .filter((z) => !ZONE_TO_PIN[z.category])
+    .sort((a, b) => {
+      // 优先给大面积功能片区、农林矿油和公园留字，街巷式命名排在最后以免挤占关键地名。
+      let aStreet = 0;
+      if (PRINT.streetSuffix.test(districtName(a))) {
+        aStreet = 1;
+      }
+      let bStreet = 0;
+      if (PRINT.streetSuffix.test(districtName(b))) {
+        bStreet = 1;
+      }
+      if (aStreet !== bStreet) {
+        return aStreet - bStreet;
+      }
+      return polygonInfo(b.polygon).area - polygonInfo(a.polygon).area;
+    });
+
+  for (const z of groups) {
+    const text = districtName(z);
+    if (PRINT.streetSuffix.test(text)) {
+      continue;
+    }
     const box = polygonInfo(z.polygon);
     const x0 = Math.max(box.minX, region.minX),
       x1 = Math.min(box.maxX, region.maxX);
@@ -966,13 +1331,12 @@ function names(f: Frame, unit: number): void {
     if (x0 >= x1 || y0 >= y1) {
       continue;
     }
-    const text = districtName(z);
-    const w = Math.max(PRINT.labelWidth * unit, ctx.measureText(text).width);
+    const w = Math.max(PRINT.labelWidth * unit * 0.72, ctx.measureText(text).width + 12 * unit);
     const h = PRINT.labelGap * unit;
     if ((x1 - x0) * (y1 - y0) < w * h * PRINT.labelVisibleRatio) {
       continue;
     }
-    // 片区中心可能位于裁图外或落在主线立交上，优先在可见地块内避开主路。
+    // 片区中心可能位于裁图外或落在主线立交上，优先在可见地块内避开主路与已放置的设施标注。
     const candidates = PRINT.labelOffsets.flatMap((dy) =>
       PRINT.labelOffsets.map((dx) => ({
         x: (x0 + x1) / 2 + dx * (x1 - x0),
@@ -981,12 +1345,18 @@ function names(f: Frame, unit: number): void {
     );
     candidates.unshift(box.center);
     const p = candidates.find((q) => {
+      const candidateBox: LabelBox = {
+        minX: q.x - w / 2,
+        minY: q.y - h / 2,
+        maxX: q.x + w / 2,
+        maxY: q.y + h / 2,
+      };
       if (
-        q.x - w / 2 < region.minX ||
-        q.x + w / 2 > region.maxX ||
-        q.y - h < region.minY ||
-        q.y + h > region.maxY ||
-        taken.some((r) => Math.abs(q.x - r.x) < w && Math.abs(q.y - r.y) < h) ||
+        candidateBox.minX < region.minX ||
+        candidateBox.maxX > region.maxX ||
+        candidateBox.minY < region.minY ||
+        candidateBox.maxY > region.maxY ||
+        taken.some((existing) => boxOverlaps(candidateBox, existing)) ||
         f.wet(q) ||
         !pointInPolygon(q, z.polygon)
       ) {
@@ -1012,15 +1382,22 @@ function names(f: Frame, unit: number): void {
     ctx.lineWidth = PRINT.labelHalo * unit;
     ctx.strokeText(text, p.x, p.y);
     ctx.fillText(text, p.x, p.y);
-    taken.push(p);
+    taken.push({
+      minX: p.x - w / 2,
+      minY: p.y - h / 2,
+      maxX: p.x + w / 2,
+      maxY: p.y + h / 2,
+    });
   }
 }
 
-/** 图例的比例尺按当前视口重新换算，禁止把全图标尺直接贴到裁图上。
+/** 双行建筑图图例：上行展示道路等级、铁路与比例尺，下行展示用地色块与关键设施微图标。
  * @throws 画布操作失败时透传错误。
  */
 function legend(ctx: Context, pixelsPerM: number): void {
-  const y = PRINT.page - PRINT.legendY;
+  const y1 = PRINT.page - PRINT.legendRow1Y;
+  const y2 = PRINT.page - PRINT.legendRow2Y;
+
   ctx.fillStyle = INK.ink;
   ctx.font = '500 ' + PRINT.legend + 'px ' + PRINT.font;
   ctx.textBaseline = 'middle';
@@ -1028,8 +1405,8 @@ function legend(ctx: Context, pixelsPerM: number): void {
   for (const [i, tier] of PRINT.levels.entries()) {
     const x = PRINT.legendStart + i * PRINT.legendStep;
     const line = [
-      { x, y },
-      { x: x + PRINT.legendLine, y },
+      { x, y: y1 },
+      { x: x + PRINT.legendLine, y: y1 },
     ];
     const weight = PRINT.legendWeights[i]!;
     stroke(ctx, line, INK.border, weight + PRINT.edgePx * 2);
@@ -1037,44 +1414,70 @@ function legend(ctx: Context, pixelsPerM: number): void {
     if (i < 2) {
       stroke(ctx, line, INK.median, PRINT.edgePx * 2);
     }
-    ctx.fillText(PRINT.titles[i]!, x + PRINT.legendOffset, y);
+    ctx.fillText(PRINT.titles[i]!, x + PRINT.legendOffset, y1);
   }
+  const railX = PRINT.legendStart + PRINT.levels.length * PRINT.legendStep;
   const rail = [
-    { x: PRINT.railLegendX, y },
-    { x: PRINT.railLegendX + PRINT.legendLine, y },
+    { x: railX, y: y1 },
+    { x: railX + PRINT.legendLine, y: y1 },
   ];
   stroke(ctx, rail, INK.rail, PRINT.legendWeights.at(-1)!);
   ctx.setLineDash([PRINT.dashM, PRINT.dashM]);
   stroke(ctx, rail, INK.ties, PRINT.scaleWidth);
   ctx.setLineDash([]);
-  ctx.fillText('铁路', PRINT.railLegendX + PRINT.legendOffset, y);
-  ctx.fillStyle = INK.park;
-  ctx.fillRect(PRINT.parkLegendX, y - PRINT.parkIcon / 2, PRINT.parkIcon, PRINT.parkIcon);
-  ctx.fillStyle = INK.ink;
-  ctx.fillText('公园绿地', PRINT.parkLegendX + PRINT.labelGap, y);
+  ctx.fillText('铁路', railX + PRINT.legendOffset, y1);
+
   const step = PRINT.scaleSteps.find((n) => n * pixelsPerM < PRINT.scaleLimit);
-  if (!step) {
-    return;
+  if (step) {
+    const end = PRINT.scaleEnd;
+    const start = end - step * pixelsPerM;
+    ctx.textAlign = 'right';
+    ctx.fillText(step + ' m', start - PRINT.scaleLabel, y1);
+    stroke(
+      ctx,
+      [
+        { x: start, y: y1 - PRINT.scaleHeight },
+        { x: start, y: y1 },
+        { x: end, y: y1 },
+        { x: end, y: y1 - PRINT.scaleHeight },
+      ],
+      INK.ink,
+      PRINT.scaleWidth,
+    );
   }
-  const end = PRINT.scaleEnd,
-    start = end - step * pixelsPerM;
-  ctx.textAlign = 'right';
-  ctx.fillText(step + ' m', start - PRINT.scaleLabel, y);
-  stroke(
-    ctx,
-    [
-      { x: start, y: y - PRINT.scaleHeight },
-      { x: start, y },
-      { x: end, y },
-      { x: end, y: y - PRINT.scaleHeight },
-    ],
-    INK.ink,
-    PRINT.scaleWidth,
-  );
+
+  // 下行左段：用地颜色图例
+  let cursor = PRINT.legendStart;
+  ctx.font = '500 ' + PRINT.legendSub + 'px ' + PRINT.font;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  for (const item of LEGEND_SWATCHES) {
+    ctx.fillStyle = item.color;
+    ctx.fillRect(cursor, y2 - PRINT.parkIcon / 2, PRINT.parkIcon, PRINT.parkIcon);
+    ctx.strokeStyle = INK.border;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cursor, y2 - PRINT.parkIcon / 2, PRINT.parkIcon, PRINT.parkIcon);
+    ctx.fillStyle = INK.ink;
+    ctx.fillText(item.label, cursor + PRINT.parkIcon + 8, y2);
+    cursor += PRINT.parkIcon + 8 + ctx.measureText(item.label).width + 22;
+  }
+
+  // 下行右段：关键设施微图标图例
+  cursor += 12;
+  const iconR = 11.5;
+  for (const item of LEGEND_PINS) {
+    drawPinBadge(ctx, cursor + iconR, y2, iconR, item.glyph, item.color, 2, 13);
+    ctx.fillStyle = INK.ink;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.font = '500 ' + PRINT.legendSub + 'px ' + PRINT.font;
+    ctx.fillText(item.label, cursor + iconR * 2 + 7, y2);
+    cursor += iconR * 2 + 7 + ctx.measureText(item.label).width + 18;
+  }
 }
 
 /**
- * 导出纯建筑总规。先派生完整几何再按分期过滤，局部图只改变相机，不重建街道。
+ * 绘制建筑总规。优先复用已解码的地形，未提供时从工程读取。局部图只改变相机，不重建街道。
  * @throws 非法裁切、原始栅格损坏或画布操作失败时抛出错误。
  */
 export function renderArchitecturalPlan(ctx: Context, plan: MapPlan, options: PlanOptions): void {
@@ -1089,9 +1492,9 @@ export function renderArchitecturalPlan(ctx: Context, plan: MapPlan, options: Pl
     scale;
   const km = metresPerUnit(plan);
   const geo = options.geojsonOverlay ?? project?.geojson;
-  let relief: Relief | null = null;
+  let relief: Relief | null = options.relief ?? null;
   const roadsOnly = options.roadsOnly ?? false;
-  if (!roadsOnly && project) {
+  if (!roadsOnly && !relief && project) {
     relief = buildRelief(project);
   }
   let mask = relief?.waterMask;
@@ -1148,7 +1551,10 @@ export function renderArchitecturalPlan(ctx: Context, plan: MapPlan, options: Pl
     }
     network(f);
     if (!roadsOnly) {
-      names(f, scale / px);
+      const taken: LabelBox[] = [];
+      const unit = scale / px;
+      drawFacilityAnnotations(f, unit, taken);
+      names(f, unit, taken);
     }
   } finally {
     ctx.restore();

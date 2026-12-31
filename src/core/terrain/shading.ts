@@ -1,4 +1,5 @@
-import { atUV, clamp, extrema, isWet, toMetres, type Relief } from './grid';
+import { encodeWaterMask, type WaterMaskSurvey } from '../survey';
+import { atUV, clamp, extrema, isWet, toMetres, type HeightGrid, type Relief } from './grid';
 
 type RGB = [number, number, number];
 type Ramp = ReadonlyArray<[number, RGB]>;
@@ -508,3 +509,309 @@ function architectural(grid: Relief, opts: ShadeOptions): Uint8ClampedArray<Arra
   }
   return rgba;
 }
+
+const WATER_RECOVERY = Object.freeze({
+  channels: 4,
+  defaultSide: 1024,
+  shoreMaxRed: 185,
+  shoreMinBlueRed: 38,
+  shoreMinBlueGreen: 16,
+  waterMinBlueRed: 24,
+  waterMinBlueGreen: 11,
+  waterMinDeltaBlueRed: 9,
+  deepMinBlueRed: 30,
+  deepMinBlueGreen: 14,
+  deepMinDeltaBlueRed: 4,
+  growMinBlueRed: 20,
+  growMinBlueGreen: 9,
+  growMinGreenRed: 8,
+  growMaxRed: 232,
+  growMinBlue: 224,
+  growMinDeltaBlueRed: 2,
+  closePasses: 2,
+  closeNeighborMin: 6,
+  minComponentCells: 40,
+});
+
+export interface ReliefWaterInput {
+  readonly reliefRgba: Uint8ClampedArray;
+  readonly side: number;
+  readonly heightGrid: HeightGrid;
+  readonly minM: number;
+  readonly maxM: number;
+  readonly spanM: number;
+  readonly seaLevelM?: number;
+}
+
+/**
+ * 判断像素是否命中建筑地形底图的水岸线或水体色带。
+ * 通过与无水高程底图差分，区分真实河流湖泊与陡坡冷灰阴影。
+ * @throws 无。
+ */
+function isStrongWaterPixel(r: number, g: number, b: number, dr: number, db: number): boolean {
+  const blueRed = b - r;
+  const blueGreen = b - g;
+  const deltaBlueRed = blueRed - (db - dr);
+
+  if (
+    r < WATER_RECOVERY.shoreMaxRed &&
+    blueRed >= WATER_RECOVERY.shoreMinBlueRed &&
+    blueGreen >= WATER_RECOVERY.shoreMinBlueGreen
+  ) {
+    return true;
+  }
+
+  if (
+    blueRed >= WATER_RECOVERY.waterMinBlueRed &&
+    blueGreen >= WATER_RECOVERY.waterMinBlueGreen &&
+    deltaBlueRed >= WATER_RECOVERY.waterMinDeltaBlueRed
+  ) {
+    return true;
+  }
+
+  if (
+    blueRed >= WATER_RECOVERY.deepMinBlueRed &&
+    blueGreen >= WATER_RECOVERY.deepMinBlueGreen &&
+    deltaBlueRed >= WATER_RECOVERY.deepMinDeltaBlueRed
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * 判断与已确认水域相邻的像素是否属于近岸浅水过渡带，用于消除 WebP 压缩造成的 1 像素河岸缝隙。
+ * @throws 无。
+ */
+function isShallowWaterNeighbor(r: number, g: number, b: number, dr: number, db: number): boolean {
+  const blueRed = b - r;
+  const blueGreen = b - g;
+  const greenRed = g - r;
+  const deltaBlueRed = blueRed - (db - dr);
+
+  return (
+    blueRed >= WATER_RECOVERY.growMinBlueRed &&
+    blueGreen >= WATER_RECOVERY.growMinBlueGreen &&
+    greenRed >= WATER_RECOVERY.growMinGreenRed &&
+    r <= WATER_RECOVERY.growMaxRed &&
+    b >= WATER_RECOVERY.growMinBlue &&
+    deltaBlueRed >= WATER_RECOVERY.growMinDeltaBlueRed
+  );
+}
+
+/**
+ * 填补河道内部因有损压缩残留的 1–2 像素针孔，保持水体连续。
+ * @throws 无。
+ */
+function fillInteriorPinholes(cells: Uint8Array, side: number): void {
+  const scratch = new Uint8Array(cells.length);
+  for (let pass = 0; pass < WATER_RECOVERY.closePasses; pass++) {
+    scratch.set(cells);
+    for (let y = 1; y < side - 1; y++) {
+      for (let x = 1; x < side - 1; x++) {
+        const idx = y * side + x;
+        if (cells[idx] === 1) {
+          continue;
+        }
+        let wetNeighbors = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (dx === 0 && dy === 0) {
+              continue;
+            }
+            if (cells[(y + dy) * side + (x + dx)] === 1) {
+              wetNeighbors++;
+            }
+          }
+        }
+        if (wetNeighbors >= WATER_RECOVERY.closeNeighborMin) {
+          scratch[idx] = 1;
+        }
+      }
+    }
+    cells.set(scratch);
+  }
+}
+
+/**
+ * 清除孤立极小噪点，避免个别陡坡等高线像素被误标为积水。
+ * @throws 无。
+ */
+function removeTinySpeckles(cells: Uint8Array, side: number): void {
+  const visited = new Uint8Array(cells.length);
+  const queue = new Int32Array(cells.length);
+  const component = new Int32Array(cells.length);
+
+  for (let start = 0; start < cells.length; start++) {
+    if (cells[start] !== 1 || visited[start] === 1) {
+      continue;
+    }
+    let head = 0;
+    let tail = 0;
+    let count = 0;
+    visited[start] = 1;
+    queue[tail] = start;
+    tail++;
+
+    while (head < tail) {
+      const idx = queue[head]!;
+      head++;
+      component[count] = idx;
+      count++;
+      const x = idx % side;
+      const y = (idx - x) / side;
+      if (x > 0) {
+        const left = idx - 1;
+        if (cells[left] === 1 && visited[left] === 0) {
+          visited[left] = 1;
+          queue[tail] = left;
+          tail++;
+        }
+      }
+      if (x + 1 < side) {
+        const right = idx + 1;
+        if (cells[right] === 1 && visited[right] === 0) {
+          visited[right] = 1;
+          queue[tail] = right;
+          tail++;
+        }
+      }
+      if (y > 0) {
+        const up = idx - side;
+        if (cells[up] === 1 && visited[up] === 0) {
+          visited[up] = 1;
+          queue[tail] = up;
+          tail++;
+        }
+      }
+      if (y + 1 < side) {
+        const down = idx + side;
+        if (cells[down] === 1 && visited[down] === 0) {
+          visited[down] = 1;
+          queue[tail] = down;
+          tail++;
+        }
+      }
+    }
+
+    if (count < WATER_RECOVERY.minComponentCells) {
+      for (let i = 0; i < count; i++) {
+        cells[component[i]!] = 0;
+      }
+    }
+  }
+}
+
+/**
+ * 从官方地图包的建筑底图（relief.webp）与无水高程底图差分还原精确水域掩膜，
+ * 补齐 CS2 官方地图包未单独封装内陆高海拔河湖掩膜的数据缺口。
+ * @throws 当像素缓冲长度与边长不匹配时抛出错误。
+ */
+export function recoverWaterMaskFromRelief(input: ReliefWaterInput): {
+  side: number;
+  cells: Uint8Array;
+  encoded: WaterMaskSurvey;
+} {
+  const { reliefRgba, side, heightGrid, minM, maxM, spanM, seaLevelM } = input;
+  const total = side * side;
+  if (side <= 0 || reliefRgba.length !== total * WATER_RECOVERY.channels) {
+    throw new Error('地形底图像素尺寸与目标网格不匹配');
+  }
+
+  const dryGrid: Relief = {
+    side: heightGrid.side,
+    samples: heightGrid.samples,
+    minM,
+    maxM,
+  };
+  const dryRgba = shade(dryGrid, {
+    spanM,
+    side,
+    palette: 'architectural',
+    contours: true,
+  });
+
+  const cells = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let tail = 0;
+  const useSeaLevel = seaLevelM !== undefined && seaLevelM > minM;
+
+  for (let y = 0; y < side; y++) {
+    const v = (y + 0.5) / side;
+    for (let x = 0; x < side; x++) {
+      const idx = y * side + x;
+      const offset = idx * WATER_RECOVERY.channels;
+      const r = reliefRgba[offset]!;
+      const g = reliefRgba[offset + 1]!;
+      const b = reliefRgba[offset + 2]!;
+      const dr = dryRgba[offset]!;
+      const db = dryRgba[offset + 2]!;
+
+      let wet = isStrongWaterPixel(r, g, b, dr, db);
+      if (!wet && useSeaLevel) {
+        const u = (x + 0.5) / side;
+        const heightM = toMetres(dryGrid, atUV(dryGrid, u, v));
+        if (heightM <= seaLevelM) {
+          wet = true;
+        }
+      }
+      if (wet) {
+        cells[idx] = 1;
+        queue[tail] = idx;
+        tail++;
+      }
+    }
+  }
+
+  let head = 0;
+  while (head < tail) {
+    const idx = queue[head]!;
+    head++;
+    const x = idx % side;
+    const y = (idx - x) / side;
+    const neighbors: number[] = [];
+    if (x > 0) {
+      neighbors.push(idx - 1);
+    }
+    if (x + 1 < side) {
+      neighbors.push(idx + 1);
+    }
+    if (y > 0) {
+      neighbors.push(idx - side);
+    }
+    if (y + 1 < side) {
+      neighbors.push(idx + side);
+    }
+    for (const next of neighbors) {
+      if (cells[next] === 1) {
+        continue;
+      }
+      const offset = next * WATER_RECOVERY.channels;
+      if (
+        isShallowWaterNeighbor(
+          reliefRgba[offset]!,
+          reliefRgba[offset + 1]!,
+          reliefRgba[offset + 2]!,
+          dryRgba[offset]!,
+          dryRgba[offset + 2]!,
+        )
+      ) {
+        cells[next] = 1;
+        queue[tail] = next;
+        tail++;
+      }
+    }
+  }
+
+  fillInteriorPinholes(cells, side);
+  removeTinySpeckles(cells, side);
+
+  return {
+    side,
+    cells,
+    encoded: encodeWaterMask(side, cells),
+  };
+}
+
+export const RELIEF_WATER_SIDE = WATER_RECOVERY.defaultSide;

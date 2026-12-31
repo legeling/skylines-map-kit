@@ -33,7 +33,9 @@ const FORM = Object.freeze({
   coastReuseM: 85,
   coastReachM: 252,
   continuousShare: 0.82,
+  coastOverlapShare: 0.34,
   coastDepthM: 124,
+  doubleFanSpanFactor: 2,
   fanRatio: 0.42,
   coastStepM: 24,
   maxSkew: Math.sin(Math.PI / 9),
@@ -297,13 +299,31 @@ function rims(site: Site, axis: Frame): Candidate[] {
   return result;
 }
 
-/** 岸线采用陆侧距离场。将横向支路靠岸部分转向岸线法向，保留内陆直段。
+/**
+ * 判断候选岸线是否与已选岸线属于同一片岸段。
+ * @throws 无。
+ */
+function sharesCoastBand(candidate: Line, selected: Line, reachUnits: number): boolean {
+  if (candidate.length === 0 || selected.length === 0) {
+    return false;
+  }
+  let nearCount = 0;
+  for (const point of candidate) {
+    const close = selected.some((other) => distance(point, other) < reachUnits);
+    if (close) {
+      nearCount++;
+    }
+  }
+  return nearCount / candidate.length >= FORM.coastOverlapShare;
+}
+
+/** 岸线采用陆侧距离场。支持同一连通组内多条独立岸线分别成弯，并将横向支路靠岸部分转向岸线法向，保留内陆直段。
  * @throws 无。
  */
 function waterfront(site: Site, grid: Candidate[]): Candidate[] {
   const { km } = site;
   const field = offsets(site.bounds, km, site.data.wet);
-  const choices: Line[] = [];
+  const choices: { line: Line; length: number }[] = [];
   for (let gap = site.coastM; gap < FORM.coastReachM; gap += FORM.coastStepM) {
     for (const ring of field.rings(gap)) {
       let run: Line = [];
@@ -315,69 +335,97 @@ function waterfront(site: Site, grid: Candidate[]): Candidate[] {
           run.push(p);
         } else {
           if (run.length > 1) {
-            choices.push(run);
+            choices.push({ line: run, length: stationing(run).length });
           }
           run = [];
         }
       }
       if (run.length > 1) {
-        choices.push(run);
+        choices.push({ line: run, length: stationing(run).length });
       }
     }
   }
-  const lengths = choices.map((l) => stationing(l).length);
-  const longest = Math.max(...lengths);
-  const shore = choices.find((_, i) => lengths[i]! >= FORM.continuousShare * longest);
-  if (!shore) {
+  if (!choices.length) {
     return grid;
   }
-  const reuse = site.hosts.some((host) =>
-    host.points.slice(1).some((b, i) => {
-      const a = host.points[i]!;
-      return shore.every((p) => distance(p, projectPoint(p, a, b)) * km < FORM.coastReuseM);
-    }),
-  );
-  if (reuse) {
+  const coasts: Candidate[] = [];
+  const reachUnits = FORM.coastReachM / km;
+  let remaining = choices;
+  let pickedAny = false;
+  while (remaining.length > 0) {
+    let longest = 0;
+    for (const item of remaining) {
+      if (item.length > longest) {
+        longest = item.length;
+      }
+    }
+    if (pickedAny && longest * km < FORM.rimLengthM) {
+      break;
+    }
+    const picked = remaining.find((item) => item.length >= FORM.continuousShare * longest);
+    if (!picked) {
+      break;
+    }
+    pickedAny = true;
+    remaining = remaining.filter((item) => !sharesCoastBand(item.line, picked.line, reachUnits));
+    const reuse = site.hosts.some((host) =>
+      host.points.slice(1).some((b, i) => {
+        const a = host.points[i]!;
+        return picked.line.every((p) => distance(p, projectPoint(p, a, b)) * km < FORM.coastReuseM);
+      }),
+    );
+    if (reuse) {
+      continue;
+    }
+    coasts.push({
+      points: simplifyRoad(picked.line, FORM.smoothToleranceM / km),
+      role: 'coast',
+      major: true,
+      curve: 'spline',
+    });
+  }
+  if (!coasts.length) {
     return grid;
   }
-  const coast: Candidate = {
-    points: simplifyRoad(shore, FORM.smoothToleranceM / km),
-    role: 'coast',
-    major: true,
-    curve: 'spline',
-  };
   for (const road of grid) {
     const [a, b] = road.points;
     const cuts: { at: number; point: Point2D; inner: Point2D; end: Point2D; sign: number }[] = [];
-    for (let i = 1; i < coast.points.length; i++) {
-      const c = coast.points[i - 1]!,
-        d = coast.points[i]!;
-      const t = intersection(a!, b!, c, d);
-      if (t === null) {
-        continue;
+    for (const coast of coasts) {
+      for (let i = 1; i < coast.points.length; i++) {
+        const c = coast.points[i - 1]!,
+          d = coast.points[i]!;
+        const t = intersection(a!, b!, c, d);
+        if (t === null) {
+          continue;
+        }
+        let angle = Math.atan2(d.y - c.y, d.x - c.x) + STREET.quarter;
+        const axis = Math.atan2(b!.y - a!.y, b!.x - a!.x);
+        const cosine = Math.cos(axis - angle);
+        if (Math.abs(cosine) < STREET.parallelCos - FORM.fanRatio) {
+          continue;
+        }
+        const p = mix(a!, b!, t),
+          depth = FORM.coastDepthM / km;
+        let sign = 1;
+        if (field.depth(move(p, axis, depth)) < field.depth(move(p, axis, -depth))) {
+          sign = -1;
+        }
+        if (cosine * sign < 0) {
+          angle += Math.PI;
+        }
+        const end = move(p, axis, sign * depth);
+        const mid = move(p, angle, depth * FORM.fanRatio);
+        cuts.push({ at: t, point: p, inner: mid, end, sign });
       }
-      let angle = Math.atan2(d.y - c.y, d.x - c.x) + STREET.quarter;
-      const axis = Math.atan2(b!.y - a!.y, b!.x - a!.x);
-      const cosine = Math.cos(axis - angle);
-      if (Math.abs(cosine) < STREET.parallelCos - FORM.fanRatio) {
-        continue;
-      }
-      const p = mix(a!, b!, t),
-        depth = FORM.coastDepthM / km;
-      let sign = 1;
-      if (field.depth(move(p, axis, depth)) < field.depth(move(p, axis, -depth))) {
-        sign = -1;
-      }
-      if (cosine * sign < 0) {
-        angle += Math.PI;
-      }
-      const end = move(p, axis, sign * depth);
-      const mid = move(p, angle, depth * FORM.fanRatio);
-      cuts.push({ at: t, point: p, inner: mid, end, sign });
     }
     if (cuts.length) {
       const first = cuts.sort((l, r) => l.at - r.at)[0]!,
         last = cuts.at(-1)!;
+      const bothSides = first.sign > 0 && last.sign < 0;
+      const spanM = distance(first.point, last.point) * km;
+      if (bothSides && spanM <= FORM.doubleFanSpanFactor * FORM.coastDepthM) {
+        continue;
+      }
       const prefix = [a!],
         suffix = [b!];
       if (first.sign > 0) {
@@ -394,11 +442,13 @@ function waterfront(site: Site, grid: Candidate[]): Candidate[] {
     if (r.points.length !== 2) {
       return true;
     }
-    return !coast.points.every(
-      (p) => distance(p, projectPoint(p, r.points[0]!, r.points[1]!)) * km < STREET.parallelM,
+    return !coasts.some((coast) =>
+      coast.points.every(
+        (p) => distance(p, projectPoint(p, r.points[0]!, r.points[1]!)) * km < STREET.parallelM,
+      ),
     );
   });
-  return [coast, ...rows];
+  return [...coasts, ...rows];
 }
 
 /** 院区优先使用连续服务环，大小受水域、地形和原规划面共同限制。

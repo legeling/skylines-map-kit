@@ -7,6 +7,10 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { describe, expect, it, vi } from 'vitest';
+import { renderArchitecturalPlan, type PlanOptions } from '../src/core/architectural-plan';
+import { exportMasterplanPosterPng } from '../src/core/exporter';
+import { buildRelief } from '../src/core/planning/analyze';
+import { heightProject } from './height-project';
 import {
   posterDimensions,
   posterSheetSchema,
@@ -852,9 +856,9 @@ describe('交通制式与设施图层', () => {
     expect(alpha(stops[1]!.x, stops[1]!.y)).toBeGreaterThan(0);
   });
   it.each([
-    ['masterplan', ['train', 'freight_rail', 'ferry']],
+    ['masterplan', ['metro', 'tram', 'train', 'freight_rail', 'ferry']],
     ['industry', ['train', 'freight_rail']],
-    ['civic', []],
+    ['civic', ['metro', 'tram', 'bus']],
   ] as const)('%s 同步筛选线路与站点', (sheet, visible) => {
     const plan = blankPlan('cs2', '分图');
     const stops = COVERAGE.path;
@@ -867,7 +871,13 @@ describe('交通制式与设施图层', () => {
       const { curves, pixel } = inspectPoster(plan, sheet);
       if (visible.some((item) => item === mode)) {
         expect(curves.slice(0, expected.length)).toEqual(expected);
-        expect(pixel(stops[0]!.x, stops[0]!.y)).toBe(DETAIL.stationCore);
+        const station = pixel(stops[0]!.x, stops[0]!.y);
+        if (sheet === 'civic') {
+          expect(station).not.toBe(blank.pixel(stops[0]!.x, stops[0]!.y));
+          expect(station).not.toBe(DETAIL.stationCore);
+        } else {
+          expect(station).toBe(DETAIL.stationCore);
+        }
       } else {
         expect(curves).toEqual(blank.curves);
         for (const p of stops) {
@@ -1219,4 +1229,126 @@ it('建筑纯图按设施类型及货运锚点出图，纯道路模式逐像素�
   expect(skeleton.colors.has(ASSET_PRINT.tunnel)).toBe(true);
   expect(skeleton.colors.has(ASSET_PRINT.portal)).toBe(true);
   expect(skeleton.png.equals(blank.png)).toBe(false);
+});
+
+const EXPORT_PLAN = Object.freeze({
+  first: 1,
+  later: 2,
+  invalidTerrain: 'data:image/png;base64,AAAA',
+  downloadUrl: 'blob:poster-test',
+});
+
+/**
+ * 使用与网页相同的建筑总图入口生成对照像素，避免依赖不同平台的字体快照。
+ * @throws 地形解码或绘图失败时透传错误。
+ */
+function planPixels(plan: MapPlan, options: PlanOptions): Buffer {
+  const { size } = options;
+  const ctx = createCanvas(size, size).getContext('2d');
+  renderArchitecturalPlan(ctx as unknown as CanvasRenderingContext2D, plan, options);
+  return Buffer.from(ctx.getImageData(0, 0, size, size).data);
+}
+
+it('建筑总图优先使用已解码地形，无工程或工程 PNG 不可读时仍与原工程逐像素一致', () => {
+  const project = heightProject('cs2', true);
+  const { plan } = project;
+  const relief = buildRelief(project);
+  const size = ASSET_PRINT.size;
+  const expected = planPixels(plan, {
+    size,
+    project,
+    relief: null,
+  });
+  const direct = planPixels(plan, {
+    size,
+    relief,
+  });
+  expect(direct.equals(expected)).toBe(true);
+  expect(planPixels(plan, { size }).equals(expected)).toBe(false);
+
+  // 若展板入口丢失 relief，读取损坏的 PNG 会立即失败。
+  const ctx = createCanvas(size, size).getContext('2d');
+  renderShowcasePoster(ctx as unknown as CanvasRenderingContext2D, plan, {
+    size,
+    sheet: 'plan',
+    project: {
+      ...project,
+      terrain: EXPORT_PLAN.invalidTerrain,
+    },
+    relief,
+  });
+  expect(Buffer.from(ctx.getImageData(0, 0, size, size).data).equals(expected)).toBe(true);
+});
+
+it('网页下载的建筑总图 PNG 与一期预览逐像素一致，保留地形并排除后期道路', async () => {
+  const project = heightProject('cs2', true);
+  const { plan } = project;
+  const size = TEST.size;
+  const maxPhase = EXPORT_PLAN.first;
+  plan.roads = [
+    {
+      id: 'later',
+      name: '二期高速',
+      tier: 'highway',
+      phase: EXPORT_PLAN.later,
+      points: [
+        { x: DETAIL.roadStart, y: DETAIL.roadY },
+        { x: DETAIL.roadEnd, y: DETAIL.roadY },
+      ],
+    },
+  ];
+  const expected = planPixels(plan, {
+    size,
+    project,
+    maxPhase,
+  });
+  const full = planPixels(plan, {
+    size,
+    project,
+  });
+  expect(expected.equals(full)).toBe(false);
+
+  // 只替代浏览器下载动作，画布、PNG 编码和解码均走真实实现。
+  const canvas = createCanvas(size, size);
+  const anchor = { click: vi.fn() };
+  vi.stubGlobal('document', {
+    createElement(tag: string) {
+      if (tag === 'canvas') {
+        return canvas;
+      }
+      return anchor;
+    },
+    body: {
+      appendChild: vi.fn(),
+      removeChild: vi.fn(),
+    },
+  });
+  const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue(EXPORT_PLAN.downloadUrl);
+  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  try {
+    await exportMasterplanPosterPng({
+      plan,
+      sheet: 'plan',
+      maxPhase,
+      relief: buildRelief(project),
+      terrainImage: null,
+      geojsonOverlay: null,
+      resolution: size,
+    });
+    expect(anchor.click).toHaveBeenCalledOnce();
+    const blob = url.mock.calls[0]![0];
+    if (!(blob instanceof Blob)) {
+      throw new Error('下载内容应为 PNG 文件');
+    }
+    expect(blob.type).toBe('image/png');
+    const image = await loadImage(Buffer.from(await blob.arrayBuffer()));
+    expect([image.width, image.height]).toEqual([size, size]);
+    const ctx = createCanvas(size, size).getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    expect(Buffer.from(ctx.getImageData(0, 0, size, size).data).equals(expected)).toBe(true);
+  } finally {
+    vi.useRealTimers();
+    url.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

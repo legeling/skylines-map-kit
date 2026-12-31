@@ -1,6 +1,6 @@
 import { HILL, sharedEdges, slopeAt, streetGrade } from './terrain-streets';
-import { streetGraph, pointKey, mix, distance } from './street-graph';
-import { railTracks, roadConflicts } from './street-skeleton';
+import { streetFaces, streetGraph, pointKey, mix, distance } from './street-graph';
+import { STREET, railTracks, roadConflicts } from './street-skeleton';
 import { streetBarriers, intrudes } from './streets';
 import { z } from 'zod';
 import { GAME_GRID, metresPerUnit } from '../scale';
@@ -69,7 +69,42 @@ const FRONTAGE = Object.freeze({
   sparseM: 1500,
   minAreaKm2: 0.25,
   minPct: 45,
+  aggregateMinAreaKm2: 1,
+  aggregateMinPct: 65,
   half: 0.5,
+});
+
+const URBAN_QUALITY = Object.freeze({
+  minNonHighwayM: 10_000,
+  maxArterialSharePct: 25,
+  minUrbanZones: 20,
+  quadVertices: 4,
+  maxQuadSharePct: 50,
+  deadEndEdgeMargin: 20,
+  deadEndMinCount: 16,
+  deadEndRawLimit: 40,
+  deadEndMaxNodeSharePct: 8,
+  hollowMaxDiameterM: Object.freeze({
+    cs2: 160,
+    cs1: 128,
+  }),
+  hollowExtremeDiameterM: Object.freeze({
+    cs2: 260,
+    cs1: 200,
+  }),
+  hollowGridSide: 512,
+  hollowMinFaceAreaM2: 16_000,
+  hollowMaxFaceAreaM2: 6_000_000,
+  hollowMinCount: 4,
+  hollowMaxZoneSharePct: 15,
+  kinkMinDeg: 30,
+  kinkMaxObliqueDeg: 75,
+  kinkAcuteDeg: 110,
+  kinkMinCount: 8,
+  kinkRawLimit: 15,
+  kinkMaxRoadSharePct: 15,
+  kinkMinSegM: 12,
+  precision: 1,
 });
 
 interface FrontageMetrics {
@@ -1219,6 +1254,9 @@ export function auditPlan(project: Project, options: AuditOptions = {}): AuditRe
     checkAlignment(project.plan.roads[index]!, road, findings);
     checkRoute(road, data, active, metrics, findings);
   }
+  if (mode === 'masterplan') {
+    checkUrbanBalance(project, data, metrics, geometry, findings);
+  }
   for (const conflict of roadConflicts(roads, metresPerUnit(project.plan))) {
     const { first, second, position, centerM, clearanceM } = conflict;
     const other = roads[first]!;
@@ -1960,11 +1998,15 @@ function checkFrontage(
   }
   let total = 0;
   let served = 0;
+  let urbanTotalAreaKm2 = 0;
+  let emittedDistrictSparse = false;
   const land = (n: number): number => Math.floor(((n + FRONTAGE.half) * lattice.side) / side);
   for (const d of districts) {
     if (!FRONTAGE.urban.has(d.zone.category)) {
       continue;
     }
+    const districtAreaKm2 = d.area * (km / units.metresPerKm) ** 2;
+    urbanTotalAreaKm2 += districtAreaKm2;
     let area = 0;
     let covered = 0;
     urbanCells(d, step, (x, y) => {
@@ -1984,11 +2026,12 @@ function checkFrontage(
         served += front[index]!;
       }
     });
-    if (!area || d.area * (km / units.metresPerKm) ** 2 < FRONTAGE.minAreaKm2) {
+    if (!area || districtAreaKm2 < FRONTAGE.minAreaKm2) {
       continue;
     }
     const pct = (units.percent * covered) / area;
     if (pct < FRONTAGE.minPct) {
+      emittedDistrictSparse = true;
       out.push(
         finding(
           d.zone,
@@ -2009,12 +2052,456 @@ function checkFrontage(
   };
   if (total) {
     metrics.urbanZonablePct = (units.percent * served) / total;
+    // 防止把疏街城区拆成大量小于 0.25 km² 的小方块后完全绕过单区疏街告警。
+    if (
+      !emittedDistrictSparse &&
+      urbanTotalAreaKm2 >= FRONTAGE.aggregateMinAreaKm2 &&
+      metrics.urbanZonablePct < FRONTAGE.aggregateMinPct
+    ) {
+      out.push({
+        severity: 'warning',
+        category: 'sparse_streets',
+        message: `整体城镇沿街可建率仅 ${metrics.urbanZonablePct.toFixed(1)}%，请检查小块拆分分区是否缺少连贯支路网。`,
+        measured: {
+          urbanZonablePct: metrics.urbanZonablePct,
+          urbanAreaKm2: urbanTotalAreaKm2,
+        },
+      });
+    }
   }
   if (urban.length) {
     metrics.medianTileStreetM =
       (urban[Math.floor(urban.length / 2)]! + urban[Math.floor((urban.length - 1) / 2)]!) / 2;
   }
   return metrics;
+}
+
+/**
+ * 计算两段向量之间的转向角（度），范围 0–180，0 表示直行，180 表示掉头。
+ * @throws 无。
+ */
+function turnAngleDeg(a: Point2D, b: Point2D, c: Point2D): number {
+  const v1x = b.x - a.x;
+  const v1y = b.y - a.y;
+  const v2x = c.x - b.x;
+  const v2y = c.y - b.y;
+  const l1 = Math.hypot(v1x, v1y);
+  const l2 = Math.hypot(v2x, v2y);
+  if (l1 <= ALIGNMENT.repeat || l2 <= ALIGNMENT.repeat) {
+    return 0;
+  }
+  const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
+  return Math.acos(cos) * ALIGNMENT.degrees;
+}
+
+/**
+ * 判断转向角是否属于“既非直行、也非正交 90° 路口”的生硬折拐或锐角发卡弯。
+ * @throws 无。
+ */
+function isAbruptKinkAngle(deg: number): boolean {
+  if (deg >= URBAN_QUALITY.kinkMinDeg && deg <= URBAN_QUALITY.kinkMaxObliqueDeg) {
+    return true;
+  }
+  return deg >= URBAN_QUALITY.kinkAcuteDeg;
+}
+
+/**
+ * 检查城镇建设分区闭合街坊内是否存在过大无路空心洞，以及骨架干道是否存在过多非曲线生硬急折。
+ * @throws 无。
+ */
+/**
+ * 在规则工作网格上光栅化所有地面非高速道路并执行正反向两遍 Chamfer 距离变换，
+ * 以便 O(1) 查询任意样点到最近地面道路的精确米制距离。
+ * @throws 无。
+ */
+function roadDistanceFieldM(roads: RoadFeature[], km: number, side: number): Float32Array {
+  const total = side * side;
+  const dist = new Float32Array(total);
+  dist.fill(side * 2);
+  const cellM = (units.side * km) / side;
+  const mark = (x: number, y: number): void => {
+    const gx = Math.min(side - 1, Math.max(0, Math.floor((x * side) / units.side)));
+    const gy = Math.min(side - 1, Math.max(0, Math.floor((y * side) / units.side)));
+    dist[gy * side + gx] = 0;
+  };
+  for (const road of roads) {
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1]!;
+      const b = road.points[i]!;
+      const steps = Math.max(1, Math.ceil((distance(a, b) * side) / units.side) * 2);
+      for (let s = 0; s <= steps; s++) {
+        const p = mix(a, b, s / steps);
+        mark(p.x, p.y);
+      }
+    }
+  }
+  for (let y = 0; y < side; y++) {
+    for (let x = 0; x < side; x++) {
+      const idx = y * side + x;
+      let d = dist[idx]!;
+      if (d === 0) {
+        continue;
+      }
+      if (x > 0) {
+        d = Math.min(d, dist[idx - 1]! + 1);
+      }
+      if (y > 0) {
+        d = Math.min(d, dist[idx - side]! + 1);
+        if (x > 0) {
+          d = Math.min(d, dist[idx - side - 1]! + Math.SQRT2);
+        }
+        if (x + 1 < side) {
+          d = Math.min(d, dist[idx - side + 1]! + Math.SQRT2);
+        }
+      }
+      dist[idx] = d;
+    }
+  }
+  for (let y = side - 1; y >= 0; y--) {
+    for (let x = side - 1; x >= 0; x--) {
+      const idx = y * side + x;
+      let d = dist[idx]!;
+      if (x + 1 < side) {
+        d = Math.min(d, dist[idx + 1]! + 1);
+      }
+      if (y + 1 < side) {
+        d = Math.min(d, dist[idx + side]! + 1);
+        if (x > 0) {
+          d = Math.min(d, dist[idx + side - 1]! + Math.SQRT2);
+        }
+        if (x + 1 < side) {
+          d = Math.min(d, dist[idx + side + 1]! + Math.SQRT2);
+        }
+      }
+      dist[idx] = d;
+    }
+  }
+  for (let i = 0; i < total; i++) {
+    dist[i] = dist[i]! * cellM;
+  }
+  return dist;
+}
+
+/**
+ * 检查城镇建设分区闭合街坊内是否存在过大无路空心洞，以及骨架干道是否存在过多非曲线生硬急折。
+ * @throws 无。
+ */
+function checkHollowBlocksAndKinks(
+  project: Project,
+  data: SurveyData,
+  geometry: ReturnType<typeof derivePlanGeometry>,
+  out: AuditFinding[],
+): void {
+  const km = metresPerUnit(project.plan);
+  const urbanZones = project.plan.zones
+    .filter((zone) => FRONTAGE.urban.has(zone.category))
+    .map((zone) => ({ zone, info: polygonInfo(zone.polygon) }));
+
+  const groundNonHw = geometry.roads.filter(
+    (road) => road.tier !== 'highway' && (!road.grade || road.grade === 'ground'),
+  );
+
+  if (urbanZones.length > 0 && groundNonHw.length > 0) {
+    const mask = buildableMask(data);
+    const side = URBAN_QUALITY.hollowGridSide;
+    const distM = roadDistanceFieldM(groundNonHw, km, side);
+    const faces = streetFaces(groundNonHw);
+    const limitM = URBAN_QUALITY.hollowMaxDiameterM[project.plan.gameVersion];
+    const extremeM = URBAN_QUALITY.hollowExtremeDiameterM[project.plan.gameVersion];
+    const hollowZoneIds = new Set<string>();
+    let hollowFaces = 0;
+    let worstDiameterM = 0;
+    let worstPos: Point2D | undefined;
+
+    for (const face of faces) {
+      const areaM2 = face.area * km * km;
+      if (
+        areaM2 < URBAN_QUALITY.hollowMinFaceAreaM2 ||
+        areaM2 > URBAN_QUALITY.hollowMaxFaceAreaM2
+      ) {
+        continue;
+      }
+      const box = polygonInfo(face.polygon);
+      const overlappingUrban = urbanZones.filter(
+        ({ info }) =>
+          info.maxX >= box.minX &&
+          info.minX <= box.maxX &&
+          info.maxY >= box.minY &&
+          info.minY <= box.maxY,
+      );
+      if (overlappingUrban.length === 0) {
+        continue;
+      }
+      const minGx = Math.max(0, Math.floor((box.minX * side) / units.side));
+      const maxGx = Math.min(side - 1, Math.ceil((box.maxX * side) / units.side));
+      const minGy = Math.max(0, Math.floor((box.minY * side) / units.side));
+      const maxGy = Math.min(side - 1, Math.ceil((box.maxY * side) / units.side));
+      let faceMaxDiamM = 0;
+      let facePos: Point2D | undefined;
+      let faceZoneId: string | undefined;
+
+      for (let gy = minGy; gy <= maxGy; gy++) {
+        const y = ((gy + FRONTAGE.half) * units.side) / side;
+        for (let gx = minGx; gx <= maxGx; gx++) {
+          const diamM = 2 * distM[gy * side + gx]!;
+          if (diamM <= limitM || diamM <= faceMaxDiamM) {
+            continue;
+          }
+          const x = ((gx + FRONTAGE.half) * units.side) / side;
+          const pt = { x, y };
+          if (!pointInPolygon(pt, face.polygon)) {
+            continue;
+          }
+          if (mask) {
+            const mx = Math.min(
+              lattice.side - 1,
+              Math.max(0, Math.floor((gx * lattice.side) / side)),
+            );
+            const my = Math.min(
+              lattice.side - 1,
+              Math.max(0, Math.floor((gy * lattice.side) / side)),
+            );
+            if (!mask[my * lattice.side + mx]) {
+              continue;
+            }
+          }
+          const ownerZone = overlappingUrban.find(({ zone }) => pointInPolygon(pt, zone.polygon));
+          if (!ownerZone) {
+            continue;
+          }
+          faceMaxDiamM = diamM;
+          facePos = pt;
+          faceZoneId = ownerZone.zone.id;
+        }
+      }
+
+      if (faceMaxDiamM > limitM && facePos && faceZoneId) {
+        hollowFaces++;
+        hollowZoneIds.add(faceZoneId);
+        if (faceMaxDiamM > worstDiameterM) {
+          worstDiameterM = faceMaxDiamM;
+          worstPos = facePos;
+        }
+      }
+    }
+
+    const hollowSharePct = (units.percent * hollowZoneIds.size) / urbanZones.length;
+    if (
+      (hollowFaces >= URBAN_QUALITY.hollowMinCount &&
+        hollowSharePct >= URBAN_QUALITY.hollowMaxZoneSharePct) ||
+      worstDiameterM >= extremeM
+    ) {
+      out.push({
+        severity: 'warning',
+        category: 'hollow_urban_block',
+        position: worstPos,
+        message: `有 ${hollowZoneIds.size} 个城镇分区（${hollowFaces} 处闭合街坊）存在直径超过 ${limitM}m 的无路空心洞（最大约 ${Math.round(worstDiameterM)}m），请精简外框大环骨架并将内部街坊交给 generate-streets 密铺，或把大块空地明确划为公园。`,
+        measured: {
+          hollowZones: hollowZoneIds.size,
+          hollowFaces,
+          worstDiameterM: Math.round(worstDiameterM),
+          hollowSharePct: Number(hollowSharePct.toFixed(URBAN_QUALITY.precision)),
+        },
+      });
+    }
+  }
+
+  // 检出非曲线骨架干道内部的生硬折拐与锐角急弯。
+  const skeletonRoads = project.plan.roads.filter(
+    (road) =>
+      (road.tier === 'arterial' || road.tier === 'collector') &&
+      !road.id.startsWith('collector-auto-') &&
+      road.curve !== 'spline',
+  );
+  if (skeletonRoads.length > 0) {
+    let kinkCount = 0;
+    let worstAngleDeg = 0;
+    let worstKinkPos: Point2D | undefined;
+    const minSegUnits = URBAN_QUALITY.kinkMinSegM / km;
+
+    for (const road of skeletonRoads) {
+      for (let i = 1; i < road.points.length - 1; i++) {
+        const a = road.points[i - 1]!;
+        const b = road.points[i]!;
+        const c = road.points[i + 1]!;
+        if (distance(a, b) < minSegUnits || distance(b, c) < minSegUnits) {
+          continue;
+        }
+        const deg = turnAngleDeg(a, b, c);
+        if (isAbruptKinkAngle(deg)) {
+          kinkCount++;
+          if (deg > worstAngleDeg) {
+            worstAngleDeg = deg;
+            worstKinkPos = b;
+          }
+        }
+      }
+    }
+
+    // 同步核查同名干道首尾续接处的隐蔽硬折。
+    const byName = new Map<string, RoadFeature[]>();
+    for (const road of skeletonRoads) {
+      if (!road.name) {
+        continue;
+      }
+      const key = road.tier + ':' + road.name;
+      const list = byName.get(key) ?? [];
+      list.push(road);
+      byName.set(key, list);
+    }
+    for (const group of byName.values()) {
+      if (group.length < 2) {
+        continue;
+      }
+      for (let i = 0; i < group.length; i++) {
+        const r1 = group[i]!;
+        if (r1.points.length < 2) {
+          continue;
+        }
+        const ends1: Array<[Point2D, Point2D]> = [
+          [r1.points[1]!, r1.points[0]!],
+          [r1.points.at(-2)!, r1.points.at(-1)!],
+        ];
+        for (let j = i + 1; j < group.length; j++) {
+          const r2 = group[j]!;
+          if (r2.points.length < 2) {
+            continue;
+          }
+          const ends2: Array<[Point2D, Point2D]> = [
+            [r2.points[0]!, r2.points[1]!],
+            [r2.points.at(-1)!, r2.points.at(-2)!],
+          ];
+          for (const [prev, joint1] of ends1) {
+            for (const [joint2, next] of ends2) {
+              if (distance(joint1, joint2) > STREET.epsilon) {
+                continue;
+              }
+              const deg = turnAngleDeg(prev, joint1, next);
+              if (isAbruptKinkAngle(deg)) {
+                kinkCount++;
+                if (deg > worstAngleDeg) {
+                  worstAngleDeg = deg;
+                  worstKinkPos = joint1;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const kinkSharePct = (units.percent * kinkCount) / skeletonRoads.length;
+    if (
+      kinkCount >= URBAN_QUALITY.kinkMinCount &&
+      (kinkSharePct >= URBAN_QUALITY.kinkMaxRoadSharePct || kinkCount >= URBAN_QUALITY.kinkRawLimit)
+    ) {
+      out.push({
+        severity: 'warning',
+        category: 'abrupt_road_kink',
+        position: worstKinkPos,
+        message: `骨架主/次干道存在 ${kinkCount} 处非曲线生硬折拐或锐角弯（最大 ${Math.round(worstAngleDeg)}°），平原干道请走笔直正交轴线，沿河/沿山道路请改用 curve: "spline" 大半径缓弯。`,
+        measured: {
+          kinkCount,
+          skeletonRoads: skeletonRoads.length,
+          worstAngleDeg: Math.round(worstAngleDeg),
+        },
+      });
+    }
+  }
+}
+
+/**
+ * 核对总规路网层级失衡、批量矩形切块、空心街坊、生硬折拐与过多非闭合断头路。
+ * @throws 无。
+ */
+function checkUrbanBalance(
+  project: Project,
+  data: SurveyData,
+  metrics: AuditReport['metrics'],
+  geometry: ReturnType<typeof derivePlanGeometry>,
+  out: AuditFinding[],
+): void {
+  const { arterial, collector, local } = metrics.roadLengthByTierM;
+  const nonHighwayM = arterial + collector + local;
+  if (nonHighwayM >= URBAN_QUALITY.minNonHighwayM) {
+    const arterialSharePct = (units.percent * arterial) / nonHighwayM;
+    if (arterialSharePct > URBAN_QUALITY.maxArterialSharePct) {
+      out.push({
+        severity: 'warning',
+        category: 'arterial_overuse',
+        message: `非高速道路中主干道占比达 ${arterialSharePct.toFixed(URBAN_QUALITY.precision)}%，请精简多余主干道并将社区街道降回 2 车道集散道或支路，确保沿街生成建筑地块。`,
+        measured: {
+          arterialSharePct,
+          arterialM: arterial,
+          nonHighwayM,
+        },
+      });
+    }
+  }
+
+  const urbanZones = project.plan.zones.filter((zone) => FRONTAGE.urban.has(zone.category));
+  if (urbanZones.length >= URBAN_QUALITY.minUrbanZones) {
+    const quadCount = urbanZones.filter(
+      (zone) => zone.polygon.length === URBAN_QUALITY.quadVertices,
+    ).length;
+    const quadSharePct = (units.percent * quadCount) / urbanZones.length;
+    if (quadSharePct > URBAN_QUALITY.maxQuadSharePct) {
+      out.push({
+        severity: 'advisory',
+        category: 'rectangular_urban_zones',
+        message: `城镇分区中四顶点矩形占 ${quadSharePct.toFixed(URBAN_QUALITY.precision)}%（${quadCount}/${urbanZones.length}），请核实是否由 generate-districts 顺地形生长而非手工批量切块。`,
+        measured: {
+          quadSharePct,
+          quadCount,
+          urbanZones: urbanZones.length,
+        },
+      });
+    }
+  }
+
+  const nonHighwayRoads = geometry.roads.filter((road) => road.tier !== 'highway');
+  if (nonHighwayRoads.length > 0) {
+    const graph = streetGraph(nonHighwayRoads);
+    const margin = URBAN_QUALITY.deadEndEdgeMargin;
+    let deadEnds = 0;
+    for (const node of graph.nodes) {
+      if (node.edges.length !== 1) {
+        continue;
+      }
+      if (
+        node.x <= margin ||
+        node.x >= units.side - margin ||
+        node.y <= margin ||
+        node.y >= units.side - margin
+      ) {
+        continue;
+      }
+      const road = nonHighwayRoads[node.edges[0]!.index]!;
+      if (road.note === STREET.tailNote) {
+        continue;
+      }
+      deadEnds++;
+    }
+    const deadEndSharePct = (units.percent * deadEnds) / graph.nodes.length;
+    if (
+      deadEnds >= URBAN_QUALITY.deadEndMinCount &&
+      (deadEndSharePct >= URBAN_QUALITY.deadEndMaxNodeSharePct ||
+        deadEnds >= URBAN_QUALITY.deadEndRawLimit)
+    ) {
+      out.push({
+        severity: 'warning',
+        category: 'dead_end_streets',
+        message: `非高速路网存在 ${deadEnds} 处非闭合断头端点（占节点 ${deadEndSharePct.toFixed(URBAN_QUALITY.precision)}%），请勿在 generate-streets 后手工脚本插断头短线，应通过顺畅骨架主次轴并重跑 generate-streets 生成完整街网。`,
+        measured: {
+          deadEnds,
+          graphNodes: graph.nodes.length,
+          deadEndSharePct,
+        },
+      });
+    }
+  }
+
+  checkHollowBlocksAndKinks(project, data, geometry, out);
 }
 
 /**

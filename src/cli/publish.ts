@@ -7,10 +7,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { gameMap, referenceMap } from '../content/atlas/official';
-import { createDefaultLayers, SAMPLE_PRESET_META } from '../core/preset-index';
+import { renderArchitecturalPlan } from '../core/architectural-plan';
+import { SAMPLE_PRESET_META } from '../core/preset-index';
 import { newIdentity } from '../core/projects';
-import { renderBlueprint } from '../core/renderer';
-import { planSchema } from '../core/schema';
+import { planSchema, projectSchema, type Project } from '../core/schema';
 import type { MapPlan, PlanningStyle } from '../types/planner';
 import type { Files } from './files';
 
@@ -25,6 +25,7 @@ const site = Object.freeze({
   directoryMode: 0o700,
   fileMode: 0o600,
   initialRevision: 0,
+  coverRenderSide: 2048,
   coverSide: 800,
   webpHeaderBytes: 12,
   webpQuality: 78,
@@ -412,7 +413,7 @@ const metadataSchema = z.object({
 });
 
 /**
- * 纯规划、工程和包装文件共用严格的规划校验，只读取与发布有关的元数据。
+ * 校验纯规划、工程或包装文件，仅为本地制图保留完整工程。
  * @throws 文件不可读、JSON 损坏或规划不符合契约时抛出错误。
  */
 async function readPlan(
@@ -421,34 +422,56 @@ async function readPlan(
 ): Promise<{
   plan: MapPlan;
   meta: z.infer<typeof metadataSchema>;
+  project?: Readonly<Project>;
 }> {
   const raw: unknown = JSON.parse((await files.read(file, ['.json'])).toString());
-  if (raw && typeof raw === 'object' && 'plan' in raw) {
-    return { plan: planSchema.parse(raw.plan), meta: metadataSchema.parse(raw) };
+  if (!raw || typeof raw !== 'object' || !('plan' in raw)) {
+    return {
+      plan: planSchema.parse(raw),
+      meta: {},
+    };
   }
-  return { plan: planSchema.parse(raw), meta: {} };
+
+  const meta = metadataSchema.parse(raw);
+  if ('projectVersion' in raw) {
+    // 工程契约已包含 planSchema，完整工程只校验一次规划。
+    const parsed = projectSchema.safeParse(raw);
+    if (parsed.success) {
+      return {
+        plan: parsed.data.plan,
+        meta,
+        project: parsed.data,
+      };
+    }
+  }
+
+  // 包装文件可能含有额外字段，未经工程校验的底图不参与绘制。
+  return {
+    plan: planSchema.parse(raw.plan),
+    meta,
+  };
 }
 
 /**
- * 在内存中渲染简明总规，无原生绘图库或渲染失败时省略自动封面。
+ * 先以高分辨率绘制与网页一致的建筑总图再缩图，避免低分辨率触发最小线宽像素下限吞没沿街地块。
+ * 纯规划不根据地图编号推测地形。
  * @throws 无。
  */
-async function autoCover(plan: MapPlan): Promise<string | undefined> {
+async function autoCover(plan: MapPlan, project?: Readonly<Project>): Promise<string | undefined> {
   try {
     const { createCanvas } = await import('@napi-rs/canvas');
-    const canvas = createCanvas(site.coverSide, site.coverSide);
-    renderBlueprint(canvas.getContext('2d') as unknown as CanvasRenderingContext2D, plan, {
-      size: site.coverSide,
-      layers: createDefaultLayers(),
-      terrainImage: null,
-      geojsonOverlay: null,
-      transparentBackground: false,
-      includeLegend: false,
-      includeAuthorBadge: false,
-      selectedItem: null,
-      draftPoints: [],
-      showControlHandles: false,
+    const source = createCanvas(site.coverRenderSide, site.coverRenderSide);
+    const sourceCtx = source.getContext('2d') as unknown as CanvasRenderingContext2D;
+    renderArchitecturalPlan(sourceCtx, plan, {
+      size: site.coverRenderSide,
+      project,
+      geojsonOverlay: project?.geojson ?? null,
     });
+    const canvas = createCanvas(site.coverSide, site.coverSide);
+    const targetCtx = canvas.getContext('2d');
+    targetCtx.imageSmoothingEnabled = true;
+    targetCtx.imageSmoothingQuality = 'high';
+    targetCtx.drawImage(source, 0, 0, site.coverSide, site.coverSide);
     const bytes = await canvas.encode('webp', site.webpQuality);
     return site.webpPrefix + bytes.toString('base64');
   } catch {
@@ -504,7 +527,7 @@ export async function publish(files: Files, file: string, options: PublishOption
   if (!credential) {
     throw new Error('尚未登录官网，请先运行 `smp login` 登录后再发布。');
   }
-  const { plan, meta } = await readPlan(files, file);
+  const { plan, meta, project } = await readPlan(files, file);
   const title = options.title ?? meta.title ?? plan.title;
   const officialMapId =
     plan.officialMapId ??
@@ -525,9 +548,17 @@ export async function publish(files: Files, file: string, options: PublishOption
   if (options.cover !== undefined) {
     coverDataUrl = await customCover(files, options.cover);
   } else {
-    coverDataUrl = await autoCover(plan);
+    coverDataUrl = await autoCover(plan, project);
   }
-  const common = { game: plan.gameVersion, mapName, officialMapId, plan, coverDataUrl };
+
+  // 公开分享和私有草稿都只发送规划与成图，禁止展开本地工程或原始底图。
+  const common = {
+    game: plan.gameVersion,
+    mapName,
+    officialMapId,
+    plan,
+    coverDataUrl,
+  };
   if (options.draft) {
     const planId = options.planId ?? newIdentity();
     if (!planId.trim() || planId === '.' || planId === '..') {

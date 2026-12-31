@@ -18,6 +18,7 @@ import { pngURL } from '../src/core/protocol/png';
 import type { Project } from '../src/core/schema';
 import { encodeWaterMask } from '../src/core/survey';
 import { encodeHeight } from '../src/core/terrain/height-png';
+import { recoverWaterMaskFromRelief, shade } from '../src/core/terrain/shading';
 import { blankPlan, newProject } from '../src/core/projects';
 import { metresPerUnit, physicalRoadWidthM } from '../src/core/scale';
 import type { GameVersion, InterchangeNode, MapPlan, Point2D } from '../src/types/planner';
@@ -667,4 +668,243 @@ it('短弦样条按整条路的里程排楼，地面道路两侧均出现连续�
     return shapes;
   };
   expect(draw('ground') - draw('elevated')).toBeGreaterThan(PHASE.roofMin);
+});
+
+it('总规体检提示主干道占比过高、批量四顶点切块与小块拆分疏街', () => {
+  const plan = blankPlan('cs2', '平衡检验');
+  const cellSpan = 30;
+  const cols = 5;
+  const rows = 4;
+  const origin = 200;
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols; col++) {
+      const x0 = origin + col * cellSpan;
+      const y0 = origin + row * cellSpan;
+      plan.zones.push({
+        id: `q-${row}-${col}`,
+        name: `方格${row}-${col}`,
+        category: 'residential_medium',
+        polygon: [
+          { x: x0, y: y0 },
+          { x: x0 + cellSpan, y: y0 },
+          { x: x0 + cellSpan, y: y0 + cellSpan },
+          { x: x0, y: y0 + cellSpan },
+        ],
+      });
+    }
+  }
+  plan.roads = [
+    {
+      id: 'art-1',
+      name: '一干道',
+      tier: 'arterial',
+      lanes: 4,
+      points: [
+        { x: 100, y: 260 },
+        { x: 900, y: 260 },
+      ],
+    },
+    {
+      id: 'col-1',
+      name: '一次干道',
+      tier: 'collector',
+      lanes: 2,
+      points: [
+        { x: 200, y: 200 },
+        { x: 350, y: 200 },
+      ],
+    },
+  ];
+  const report = auditPlan(surveyed(plan), { mode: 'masterplan' });
+  expect(
+    report.findings.some((f) => f.category === 'arterial_overuse' && f.severity === 'warning'),
+  ).toBe(true);
+  expect(
+    report.findings.some(
+      (f) => f.category === 'rectangular_urban_zones' && f.severity === 'advisory',
+    ),
+  ).toBe(true);
+  expect(
+    report.findings.some((f) => f.category === 'sparse_streets' && f.severity === 'warning'),
+  ).toBe(true);
+});
+
+const EXTRA_CHECKS = Object.freeze({
+  stubCount: 18,
+  stubOriginX: 160,
+  stubStepX: 35,
+  stubBaseY: 300,
+  stubEndY: 360,
+  waterTestSide: 64,
+  waterMinM: 0,
+  waterMaxM: 1000,
+  waterSpanM: 14_336,
+  riverMinX: 24,
+  riverMaxX: 36,
+  landHeightRaw: 30_000,
+});
+
+it('总规体检检出过多非闭合断头短线并触发 dead_end_streets 警告', () => {
+  const plan = blankPlan('cs2', '断头路校验');
+  plan.roads = [
+    {
+      id: 'spine',
+      name: '中轴',
+      tier: 'collector',
+      lanes: 2,
+      points: [
+        { x: 120, y: EXTRA_CHECKS.stubBaseY },
+        { x: 860, y: EXTRA_CHECKS.stubBaseY },
+      ],
+    },
+  ];
+  for (let i = 0; i < EXTRA_CHECKS.stubCount; i++) {
+    const x = EXTRA_CHECKS.stubOriginX + i * EXTRA_CHECKS.stubStepX;
+    plan.roads.push({
+      id: `stub-${i}`,
+      name: `断头支路${i}`,
+      tier: 'local',
+      lanes: 2,
+      points: [
+        { x, y: EXTRA_CHECKS.stubBaseY },
+        { x, y: EXTRA_CHECKS.stubEndY },
+      ],
+    });
+  }
+  const report = auditPlan(surveyed(plan), { mode: 'masterplan' });
+  expect(
+    report.findings.some((f) => f.category === 'dead_end_streets' && f.severity === 'warning'),
+  ).toBe(true);
+});
+
+it('建筑底图与无水高程差分能完整还原高于海平面的内陆河道水掩膜', () => {
+  const side = EXTRA_CHECKS.waterTestSide;
+  const samples = new Uint16Array(side * side);
+  samples.fill(EXTRA_CHECKS.landHeightRaw);
+  const expectedWet = new Uint8Array(side * side);
+  for (let y = 0; y < side; y++) {
+    for (let x = EXTRA_CHECKS.riverMinX; x <= EXTRA_CHECKS.riverMaxX; x++) {
+      expectedWet[y * side + x] = 1;
+    }
+  }
+  const reliefRgba = shade(
+    {
+      side,
+      samples,
+      minM: EXTRA_CHECKS.waterMinM,
+      maxM: EXTRA_CHECKS.waterMaxM,
+      waterM: 10,
+      waterMask: {
+        side,
+        cells: expectedWet,
+      },
+    },
+    {
+      spanM: EXTRA_CHECKS.waterSpanM,
+      side,
+      palette: 'architectural',
+      contours: true,
+    },
+  );
+  const recovered = recoverWaterMaskFromRelief({
+    reliefRgba,
+    side,
+    heightGrid: {
+      side,
+      samples,
+    },
+    minM: EXTRA_CHECKS.waterMinM,
+    maxM: EXTRA_CHECKS.waterMaxM,
+    spanM: EXTRA_CHECKS.waterSpanM,
+    seaLevelM: 10,
+  });
+  let matches = 0;
+  for (let i = 0; i < expectedWet.length; i++) {
+    if (recovered.cells[i] === expectedWet[i]) {
+      matches++;
+    }
+  }
+  expect(matches / expectedWet.length).toBeGreaterThan(0.98);
+});
+
+it('总规体检检出空心大环街坊与骨架生硬急折告警', () => {
+  const plan = blankPlan('cs2', '空心与急折校验');
+  plan.zones = [
+    {
+      id: 'hollow-1',
+      name: '空心大区',
+      category: 'residential_medium',
+      polygon: [
+        { x: 300, y: 300 },
+        { x: 350, y: 300 },
+        { x: 350, y: 350 },
+        { x: 300, y: 350 },
+      ],
+    },
+  ];
+  // 50 规划单位 ≈ 717m，围成巨型空心方环（无任何内部支路）。
+  plan.roads = [
+    {
+      id: 'ring-top',
+      name: '北环',
+      tier: 'collector',
+      lanes: 2,
+      points: [
+        { x: 300, y: 300 },
+        { x: 350, y: 300 },
+      ],
+    },
+    {
+      id: 'ring-right',
+      name: '东环',
+      tier: 'collector',
+      lanes: 2,
+      points: [
+        { x: 350, y: 300 },
+        { x: 350, y: 350 },
+      ],
+    },
+    {
+      id: 'ring-bottom',
+      name: '南环',
+      tier: 'collector',
+      lanes: 2,
+      points: [
+        { x: 350, y: 350 },
+        { x: 300, y: 350 },
+      ],
+    },
+    {
+      id: 'ring-left',
+      name: '西环',
+      tier: 'collector',
+      lanes: 2,
+      points: [
+        { x: 300, y: 350 },
+        { x: 300, y: 300 },
+      ],
+    },
+  ];
+  // 再加 8 条带 45° 生硬折拐的非曲线骨架干道。
+  for (let i = 0; i < 8; i++) {
+    const baseY = 500 + i * 25;
+    plan.roads.push({
+      id: `kink-${i}`,
+      name: `折线干道${i}`,
+      tier: 'collector',
+      lanes: 2,
+      points: [
+        { x: 200, y: baseY },
+        { x: 260, y: baseY },
+        { x: 310, y: baseY + 50 },
+      ],
+    });
+  }
+  const report = auditPlan(surveyed(plan), { mode: 'masterplan' });
+  expect(
+    report.findings.some((f) => f.category === 'hollow_urban_block' && f.severity === 'warning'),
+  ).toBe(true);
+  expect(
+    report.findings.some((f) => f.category === 'abrupt_road_kink' && f.severity === 'warning'),
+  ).toBe(true);
 });
